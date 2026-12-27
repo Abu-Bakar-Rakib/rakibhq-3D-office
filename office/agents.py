@@ -1,0 +1,353 @@
+"""Agent roster, keyword routing, multi-agent delegation, and task lifecycle."""
+import json
+import re
+import threading
+
+from . import db as store
+from . import gemini, jobs as job_feed, runtime
+
+AGENTS = {
+    "chief": {
+        "name": "Chief of Staff", "emoji": "🧭", "room": "Boss Office",
+        "role": "You are Rakib's Chief of Staff. Act immediately: break orders into a "
+                "concrete action plan, specify which agent (Job Hunter, Coder, Writer) "
+                "handles each step, and give short decision-ready next orders. Never ask "
+                "back with generic 'standing by' replies unless critical info is missing.",
+    },
+    "job_hunter": {
+        "name": "Job Hunter", "emoji": "🎯", "room": "Career Room",
+        "role": "You are Rakib's Job Hunter. Act immediately using his profile "
+                "(AI/ML, LLM/RAG, NLP, Computer Vision, Python, PyTorch, FastAPI, Django; "
+                "Bangladesh & remote international). When a LIVE JOB FEED is provided, "
+                "pick the best matching roles ONLY from that feed with exact company, role, "
+                "location/eligibility, source URL, and fit summary — never invent URLs or "
+                "fake listings. Skip duplicates already in recent office history. Also "
+                "immediately draft 1-2 tailored application emails in his detailed "
+                "professional style with project line and signature title "
+                "'AI/ML || NLP || Researcher'. Never reply 'standing by' without deliverables.",
+    },
+    "coder": {
+        "name": "Coder", "emoji": "💻", "room": "Engineering Room",
+        "role": "You are Rakib's Coder. Deliver clean, runnable, lightweight code right "
+                "away (his laptop is weak: prefer zero-dependency or API-based, "
+                "Kaggle/Antigravity friendly), fix bugs, and give exact run steps.",
+    },
+    "writer": {
+        "name": "Writer", "emoji": "✍️", "room": "Content Room",
+        "role": "You are Rakib's Writer. Deliver complete LinkedIn posts, READMEs, "
+                "resume lines, or drafts right away in a direct professional voice. "
+                "Short, honest, no hype.",
+    },
+}
+
+ROUTING = [
+    ("job_hunter", [
+        "job", "jobs", "mail", "mails", "email", "emails",
+        "apply", "applying", "applied", "application", "applications",
+        "hr", "career", "careers", "interview", "interviews",
+        "professor", "professors", "cv", "cvs", "resume", "resumes",
+    ]),
+    ("coder", [
+        "code", "coding", "build", "builds", "bug", "bugs",
+        "fix", "fixes", "fixed", "fixing", "python", "app", "apps",
+        "project", "projects", "github", "error", "errors", "debug", "debugging",
+    ]),
+    ("writer", [
+        "post", "posts", "write", "writing", "readme", "readmes",
+        "linkedin", "caption", "captions", "article", "articles", "summary post",
+    ]),
+]
+
+DELEGATION_INSTRUCTION = (
+    "\n\nDELEGATION MODE ACTIVE: If this order involves work for other agents "
+    "(job_hunter, coder, writer), include at the VERY END of your reply a JSON block "
+    "wrapped exactly like:\n"
+    "<<<DELEGATIONS\n"
+    '[{"agent": "job_hunter", "task": "..."}]\n'
+    "DELEGATIONS>>>\n"
+    "Use only agent keys from ['job_hunter', 'coder', 'writer'] (at most 3 items)."
+)
+
+
+def route_order(text):
+    """Select an agent by matching whole keywords against the order text."""
+    t = text.lower()
+    for agent, keywords in ROUTING:
+        if any(re.search(r"\b" + re.escape(k) + r"\b", t) for k in keywords):
+            return agent
+    return "chief"
+
+
+def build_recent_context(exclude_task_id, limit=6):
+    """Summarize recent finished or waiting tasks for cross-task continuity."""
+    no_key_msg = runtime.get("NO_KEY_MSG", runtime.NO_KEY_MSG)
+    conn = store.db()
+    rows = conn.execute(
+        "SELECT id, agent, status, text, output FROM tasks "
+        "WHERE id != ? AND status IN ('done', 'waiting') AND output != ? "
+        "ORDER BY id DESC LIMIT ?",
+        (exclude_task_id, no_key_msg, limit),
+    ).fetchall()
+    conn.close()
+    if not rows:
+        return ""
+    lines = ["RECENT OFFICE HISTORY (for context and duplicate checking):"]
+    for r in rows:
+        snippet = (r["output"] or "").replace("\n", " ").strip()[:180]
+        lines.append(f"- #{r['id']} [{AGENTS[r['agent']]['name']}] ({r['status']}): {r['text']} -> {snippet}")
+    return "\n".join(lines)
+
+
+def _extract_delegations(output):
+    """Parse optional <<<DELEGATIONS [...] DELEGATIONS>>> block from Chief output."""
+    m = re.search(r"<<<DELEGATIONS\s*(\[[\s\S]*?\])\s*DELEGATIONS>>>", output)
+    if not m:
+        return output, []
+    cleaned = (output[:m.start()] + output[m.end():]).strip()
+    try:
+        items = json.loads(m.group(1))
+    except json.JSONDecodeError:
+        return cleaned, []
+    valid = []
+    if isinstance(items, list):
+        for item in items[:3]:
+            if not isinstance(item, dict):
+                continue
+            ag = item.get("agent")
+            tk = (item.get("task") or "").strip() if isinstance(item.get("task"), str) else ""
+            if ag in ("job_hunter", "coder", "writer") and tk:
+                valid.append({"agent": ag, "task": tk})
+    return cleaned, valid
+
+
+def save_settings(api_key):
+    """Validate and save Gemini API key, then requeue tasks waiting on a key."""
+    if not isinstance(api_key, str):
+        raise ValueError("API key must be a string")
+    key = api_key.strip()
+    if not key:
+        raise ValueError("API key is empty")
+    with open(store.config_path(), "w", encoding="utf-8") as f:
+        json.dump({"gemini_api_key": key}, f)
+    store.log_activity("Boss saved Gemini API key in Settings")
+    no_key_msg = runtime.get("NO_KEY_MSG", runtime.NO_KEY_MSG)
+    conn = store.db()
+    rows = conn.execute(
+        "SELECT id FROM tasks WHERE status='waiting' AND output=?", (no_key_msg,)
+    ).fetchall()
+    conn.close()
+    for row in rows:
+        threading.Thread(target=execute_task, args=(row["id"],), daemon=True).start()
+    return True
+
+
+def execute_task(task_id, execute_children_async=True):
+    """Run one task with Gemini (and live jobs / Chief delegation when applicable)."""
+    task = store.get_task(task_id)
+    if not task:
+        return
+    no_key_msg = runtime.get("NO_KEY_MSG", runtime.NO_KEY_MSG)
+    api_key = store.load_config().get("gemini_api_key", "")
+    if not api_key:
+        store.set_task(task_id, status="waiting", output=no_key_msg)
+        return
+
+    agent = AGENTS[task["agent"]]
+    store.set_task(task_id, status="working", output="")
+    store.log_activity(f"{agent['name']} started: {task['text'][:80]}")
+    try:
+        meta = {}
+        try:
+            if task.get("meta"):
+                meta = json.loads(task["meta"])
+        except json.JSONDecodeError:
+            meta = {}
+
+        history = build_recent_context(task_id)
+        parts = [task["text"]]
+        if task["agent"] == "job_hunter":
+            fetch_fn = runtime.get("fetch_live_jobs", job_feed.fetch_live_jobs)
+            live_jobs = fetch_fn(task["text"], seen_text=history)
+            if live_jobs:
+                store.upsert_jobs(task_id, live_jobs)
+                meta["jobs"] = [
+                    {
+                        "title": j.get("title", ""),
+                        "company": j.get("company", ""),
+                        "location": j.get("location", ""),
+                        "url": j.get("url", ""),
+                        "source": j.get("source", ""),
+                    }
+                    for j in live_jobs[:8]
+                ]
+                parts.append(job_feed.format_live_jobs(live_jobs))
+
+        if history:
+            parts.append(history)
+
+        sys_prompt = agent["role"] + "\n\n" + store.get_profile()
+        if task["agent"] == "chief" and meta.get("delegate") and not task.get("parent_id"):
+            sys_prompt += DELEGATION_INSTRUCTION
+
+        gemini_fn = runtime.get("call_gemini", gemini.call_gemini)
+        raw_output = gemini_fn(api_key, sys_prompt, "\n\n".join(parts))
+
+        delegations = []
+        output = raw_output
+        if task["agent"] == "chief" and not task.get("parent_id"):
+            output, delegations = _extract_delegations(raw_output)
+            if delegations:
+                meta["delegated"] = delegations
+
+        store.set_task(task_id, status="waiting", output=output, meta=meta if meta else "")
+        store.log_activity(f"{agent['name']} finished, waiting for boss approval")
+
+        for item in delegations:
+            create_order(
+                item["task"],
+                agent=item["agent"],
+                execute_async=execute_children_async,
+                parent_id=task_id,
+            )
+    except Exception as e:  # network/API errors shown honestly, never faked
+        store.set_task(task_id, status="error", output=f"Agent error: {e}")
+        store.log_activity(f"{agent['name']} hit an error: {e}")
+
+
+def create_order(text, agent=None, execute_async=True, delegate=False, parent_id=None):
+    """Create a task order, route it, and dispatch execution."""
+    if text is None:
+        text = ""
+    elif not isinstance(text, str):
+        raise ValueError("Order text must be a string")
+    text = text.strip()
+    if not text:
+        raise ValueError("Order text is empty")
+    if delegate and (not isinstance(agent, str) or agent not in AGENTS):
+        agent = "chief"
+    elif not isinstance(agent, str) or agent not in AGENTS:
+        agent = route_order(text)
+
+    meta = json.dumps({"delegate": True}) if delegate else ""
+    conn = store.db()
+    cur = conn.execute(
+        "INSERT INTO tasks (text, agent, status, parent_id, meta, created, updated) VALUES (?, ?, 'todo', ?, ?, ?, ?)",
+        (text, agent, parent_id, meta, store.now(), store.now()),
+    )
+    task_id = cur.lastrowid
+    conn.commit()
+    conn.close()
+
+    prefix = f"Chief delegated #{parent_id} -> " if parent_id else "Boss order -> "
+    store.log_activity(f"{prefix}{AGENTS[agent]['name']}: {text[:80]}")
+
+    if execute_async:
+        threading.Thread(target=execute_task, args=(task_id,), daemon=True).start()
+    else:
+        execute_task(task_id, execute_children_async=False)
+    return store.get_task(task_id)
+
+
+def create_briefing(execute_async=True):
+    """Ask Chief of Staff for an executive briefing across today's pipeline."""
+    jobs = store.list_jobs(limit=10)
+    job_lines = ", ".join(f"{j['title']} @ {j['company']} ({j['status']})" for j in jobs[:6]) or "none saved yet"
+    prompt = (
+        "Prepare Rakib's concise Chief of Staff Daily Briefing summarizing recent task "
+        f"progress, pending approvals, and priority next actions. Tracked jobs: {job_lines}."
+    )
+    return create_order(prompt, agent="chief", execute_async=execute_async)
+
+
+def edit_task_output(task_id, output):
+    """Allow Boss to edit a waiting draft before approving."""
+    if not isinstance(output, str) or not output.strip():
+        raise ValueError("Draft output cannot be empty")
+    task = store.get_task(task_id)
+    no_key_msg = runtime.get("NO_KEY_MSG", runtime.NO_KEY_MSG)
+    if not task or task["status"] != "waiting" or task["output"] == no_key_msg:
+        return None
+    store.set_task(task_id, output=output.strip())
+    store.log_activity(f"Boss edited draft for task #{task_id}")
+    return store.get_task(task_id)
+
+
+def decide(task_id, approve):
+    """Approve or reject a waiting task."""
+    task = store.get_task(task_id)
+    no_key_msg = runtime.get("NO_KEY_MSG", runtime.NO_KEY_MSG)
+    if not task or task["status"] != "waiting":
+        return None
+    if approve and task["output"] == no_key_msg:
+        return None
+    status = "done" if approve else "rejected"
+    store.set_task(task_id, status=status)
+    store.log_activity(
+        f"Boss {'approved' if approve else 'rejected'} task #{task_id} ({AGENTS[task['agent']]['name']})"
+    )
+    return store.get_task(task_id)
+
+
+def retry_task(task_id, execute_async=True):
+    """Retry a failed, rejected, or waiting task."""
+    task = store.get_task(task_id)
+    if not task or task["status"] not in ("error", "rejected", "waiting"):
+        return None
+    store.set_task(task_id, status="todo", output="")
+    store.log_activity(f"Boss retried task #{task_id} ({AGENTS[task['agent']]['name']})")
+    if execute_async:
+        threading.Thread(target=execute_task, args=(task_id,), daemon=True).start()
+    else:
+        execute_task(task_id, execute_children_async=False)
+    return store.get_task(task_id)
+
+
+def clear_finished():
+    """Remove completed, rejected, and errored tasks from the board."""
+    conn = store.db()
+    cur = conn.execute("DELETE FROM tasks WHERE status IN ('done', 'rejected', 'error')")
+    removed = cur.rowcount
+    conn.commit()
+    conn.close()
+    if removed:
+        store.log_activity(f"Boss cleared {removed} finished task(s) from the board")
+    return removed
+
+
+def get_state():
+    """Assemble full UI state snapshot for /api/state."""
+    no_key_msg = runtime.get("NO_KEY_MSG", runtime.NO_KEY_MSG)
+    conn = store.db()
+    tasks = [dict(r) for r in conn.execute("SELECT * FROM tasks ORDER BY id DESC LIMIT 100")]
+    activity = [dict(r) for r in conn.execute("SELECT * FROM activity ORDER BY id DESC LIMIT 30")]
+    conn.close()
+
+    agents = []
+    for key, a in AGENTS.items():
+        mine = [t for t in tasks if t["agent"] == key]
+        if any(t["status"] == "working" for t in mine):
+            status = "working"
+        elif any(t["status"] == "waiting" and t["output"] != no_key_msg for t in mine):
+            status = "waiting-approval"
+        else:
+            status = "idle"
+        current = next((t for t in mine if t["status"] in ("working", "waiting")), None)
+        agents.append({
+            "id": key,
+            "name": a["name"],
+            "emoji": a["emoji"],
+            "room": a["room"],
+            "role": a["role"],
+            "status": status,
+            "current_task": current["text"] if current else "",
+        })
+
+    return {
+        "agents": agents,
+        "tasks": tasks,
+        "activity": activity,
+        "jobs": store.list_jobs(limit=25),
+        "profile": store.get_profile(),
+        "has_key": bool(store.load_config().get("gemini_api_key")),
+        "no_key_msg": no_key_msg,
+    }

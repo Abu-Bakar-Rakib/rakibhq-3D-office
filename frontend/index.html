@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RakibHQ — AI Office</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+
+<div class="app">
+  <!-- Left Navigation Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-left">
+        <div class="brand-mark">RH</div>
+        <div>
+          <div class="brand-name">RakibHQ</div>
+          <div class="brand-tag">Abu Bakar Rakib</div>
+        </div>
+      </div>
+      <button type="button" class="sidebar-toggle" onclick="toggleSidebar()" title="Collapse sidebar">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+    </div>
+
+    <div class="side-section-label">Workspace</div>
+
+    <nav class="nav-menu">
+      <button type="button" class="nav-item active" id="nav-office" onclick="switchView('office')">
+        <span class="nav-item-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          3D Office
+        </span>
+        <span class="count-pill" id="nav-agents-badge">4</span>
+      </button>
+
+      <button type="button" class="nav-item" id="nav-approvals" onclick="switchView('approvals')">
+        <span class="nav-item-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          Approvals
+        </span>
+        <span class="count-pill warn" id="nav-tray-badge">0</span>
+      </button>
+
+      <button type="button" class="nav-item" id="nav-tasks" onclick="switchView('tasks')">
+        <span class="nav-item-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          Tasks
+        </span>
+        <span class="count-pill" id="nav-tasks-badge">0</span>
+      </button>
+
+      <button type="button" class="nav-item" id="nav-jobs" onclick="switchView('jobs')">
+        <span class="nav-item-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+          Job Pipeline
+        </span>
+        <span class="count-pill" id="nav-jobs-badge">0</span>
+      </button>
+
+      <button type="button" class="nav-item" id="nav-activity" onclick="switchView('activity')">
+        <span class="nav-item-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          Activity
+        </span>
+        <span class="count-pill" id="nav-feed-badge">0</span>
+      </button>
+    </nav>
+
+    <div class="side-section-label">Team</div>
+    <div class="side-team" id="side-team"></div>
+
+    <div class="sidebar-foot">
+      <div class="sidebar-status warn" id="top-key-pill" onclick="openSettings()">
+        <span>Gemini Key</span>
+        <span id="keystatus-side">Checking…</span>
+      </div>
+      <div class="sidebar-actions">
+        <button type="button" class="btn-ghost" id="theme-btn" onclick="toggleTheme()">Dark</button>
+        <button type="button" class="btn-ghost" id="sound-btn" onclick="toggleSound()">Mute</button>
+        <button type="button" class="btn-ghost" onclick="openSettings()">Settings</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace Column -->
+  <div class="main">
+    <header class="header">
+      <div class="header-title">
+        <button type="button" class="btn-ghost unlock-btn" onclick="toggleSidebar()" title="Open sidebar">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          Menu
+        </button>
+        <span id="view-title">3D Office Studio</span>
+        <span class="header-sub" id="top-agents-pill">4 agents ready · Approval required before anything is sent</span>
+      </div>
+      <div class="header-right">
+        <button type="button" class="cmd-trigger" onclick="openPalette()">
+          <span>Search commands…</span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+        <button type="button" class="btn-ghost" onclick="requestBriefing()">Daily Briefing</button>
+      </div>
+    </header>
+
+    <div id="nokey" class="banner-warn" onclick="openSettings()"></div>
+    <div id="errmsg" class="banner-err"></div>
+
+    <div class="workspace">
+      <!-- View 1: 3D Office + Command Inspector -->
+      <section class="view active" id="view-office">
+        <div class="studio-grid">
+          <div class="stage-card">
+            <div id="office3d"></div>
+            <div class="hud-top">
+              <div class="hud-bar">
+                <button id="btn-overview" class="active" onclick="window.setOfficeView && window.setOfficeView('overview')">Overview</button>
+                <button id="btn-boss" onclick="window.setOfficeView && window.setOfficeView('boss')">Boss Cabin</button>
+                <button id="btn-agents" onclick="window.setOfficeView && window.setOfficeView('agents')">Agents</button>
+                <button id="btn-meeting" onclick="window.setOfficeView && window.setOfficeView('meeting')">Meeting</button>
+                <button id="btn-lounge" onclick="window.setOfficeView && window.setOfficeView('lounge')">Lounge</button>
+                <button id="btn-autorotate" onclick="window.toggleAutoRotate && window.toggleAutoRotate()">Auto-rotate: Off</button>
+              </div>
+              <div class="hud-legend">
+                <span><span class="dot working"></span>Working</span>
+                <span><span class="dot waiting"></span>Waiting</span>
+                <span><span class="dot idle"></span>Idle</span>
+              </div>
+            </div>
+
+            <div id="agent-info" class="agent-card">
+              <div class="agent-card-head">
+                <div class="agent-card-title" id="ac-title"></div>
+                <button class="btn-ghost" style="padding:2px 7px;font-size:11px" onclick="document.getElementById('agent-info').style.display='none'">Close</button>
+              </div>
+              <div class="agent-card-meta" id="ac-meta"></div>
+              <div class="agent-card-role" id="ac-role"></div>
+              <div class="agent-card-task" id="ac-task"></div>
+            </div>
+
+            <div class="hud-roster" id="hud-roster"></div>
+            <div class="hint-bar">Drag to orbit · Scroll to zoom · Click agent to assign</div>
+
+            <div id="office3d-fallback">
+              <div>
+                <strong>3D Office unavailable (Three.js CDN could not load offline or is blocked).</strong><br>
+                <span class="small">All workspace views (Boss Order, Approvals, Tasks, Job Pipeline, Activity) remain active.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="inspector">
+            <div class="panel">
+              <div class="panel-head">
+                <h2 class="panel-title">New Order</h2>
+                <span class="panel-sub"><kbd>Ctrl+Enter</kbd></span>
+              </div>
+              <div class="orderbox">
+                <textarea id="order" placeholder="Describe the task for your team…"></textarea>
+                <div class="quick-chips">
+                  <button type="button" class="chip" onclick="useTemplate('Find remote AI/ML or Python jobs and draft an application mail','job_hunter')">Find AI/ML Jobs</button>
+                  <button type="button" class="chip" onclick="useTemplate('Write a clean Python script to ','coder')">Python Task</button>
+                  <button type="button" class="chip" onclick="useTemplate('Write a short, honest LinkedIn post about ','writer')">LinkedIn Post</button>
+                  <button type="button" class="chip" onclick="useTemplate('Find AI/ML jobs and write a LinkedIn post about my Banglish-RAG-Assistant project','chief')">Multi-Agent</button>
+                </div>
+                <div class="order-row">
+                  <select id="agent">
+                    <option value="">Auto-route (Chief)</option>
+                    <option value="chief">Chief of Staff</option>
+                    <option value="job_hunter">Job Hunter</option>
+                    <option value="coder">Coder</option>
+                    <option value="writer">Writer</option>
+                  </select>
+                  <label class="delegate-toggle" title="Allow Chief of Staff to spawn subtasks across agents">
+                    <input type="checkbox" id="delegate-chk"> Delegate
+                  </label>
+                  <button class="btn-primary" onclick="sendOrder()">Send Order</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel panel-fill">
+              <div class="panel-head">
+                <h2 class="panel-title">Approval Queue</h2>
+                <span class="count-pill warn" id="tray-count">0</span>
+              </div>
+              <div class="scroll-body" id="tray"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 2: Dedicated Approvals Inbox -->
+      <section class="view" id="view-approvals">
+        <div class="panel panel-fill">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Approval Queue</h2>
+              <div class="panel-sub">Review, edit, and approve agent drafts before copying or opening mail.</div>
+            </div>
+          </div>
+          <div class="scroll-body" id="tray-full"></div>
+        </div>
+      </section>
+
+      <!-- View 3: Tasks Explorer -->
+      <section class="view" id="view-tasks">
+        <div class="panel panel-fill">
+          <div class="panel-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h2 class="panel-title">Task Explorer</h2>
+              <span class="count-pill" id="board-total">0</span>
+              <button type="button" class="btn-ghost" id="filter-all-btn" onclick="setBoardFilter('all')">All</button>
+              <button type="button" class="btn-ghost" id="filter-other-btn" style="display:none" onclick="setBoardFilter('other')">Errors / Rejected</button>
+            </div>
+            <button type="button" class="btn-ghost" onclick="clearFinished()">Clear Finished</button>
+          </div>
+          <div class="status-strip" id="status-strip"></div>
+          <div class="explorer" id="board"></div>
+        </div>
+      </section>
+
+      <!-- View 4: Job Pipeline Table -->
+      <section class="view" id="view-jobs">
+        <div class="panel panel-fill">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Live Job Pipeline</h2>
+              <div class="panel-sub">Verified listings fetched by Job Hunter from Remotive, RemoteOK, Arbeitnow, Jobicy, and Himalayas.</div>
+            </div>
+            <button type="button" class="btn-primary" onclick="useTemplate('Find remote AI/ML or Python jobs and draft an application mail','job_hunter'); switchView('office');">Run Job Scan</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Role</th>
+                  <th>Company</th>
+                  <th>Location</th>
+                  <th>Source</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="jobs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 5: Activity Log -->
+      <section class="view" id="view-activity">
+        <div class="panel panel-fill">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Activity Log</h2>
+              <div class="panel-sub">Chronological audit trail of orders, completions, edits, and approvals.</div>
+            </div>
+          </div>
+          <div class="scroll-body" id="feed"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-backdrop" id="settings-modal" onclick="if(event.target===this) closeSettings()">
+  <div class="modal">
+    <div class="panel-head">
+      <div style="display:flex;align-items:center;gap:8px">
+        <h2 class="panel-title">Workspace Settings</h2>
+        <span class="st-tag" id="keystatus">Checking…</span>
+      </div>
+      <button class="btn-ghost" onclick="closeSettings()">Close</button>
+    </div>
+    <p class="small" style="margin:0">Connect your free Google AI Studio key (<code>gemini-2.5-flash</code>). Stored only in local <code>config.json</code> (gitignored) and never returned to the browser.</p>
+    <div class="settings-row">
+      <input type="password" id="key" placeholder="Paste Gemini API key (aistudio.google.com)">
+      <button class="btn-primary" onclick="saveKey()">Save Key</button>
+    </div>
+    <hr style="border:0;border-top:1px solid var(--border);margin:16px 0">
+    <div class="panel-title" style="margin-bottom:6px">Boss Profile & Agent Rules</div>
+    <p class="small" style="margin:0 0 8px">Shared context injected into every agent prompt (skills, projects, salary rule, email tone).</p>
+    <textarea id="profile-input" style="width:100%;min-height:115px"></textarea>
+    <div class="settings-row" style="justify-content:flex-end">
+      <button class="btn-primary" onclick="saveProfile()">Save Profile</button>
+    </div>
+  </div>
+</div>
+
+<!-- Command Palette Modal (Ctrl+K) -->
+<div class="modal-backdrop" id="cmd-modal" onclick="if(event.target===this) closePalette()">
+  <div class="modal">
+    <div class="panel-head" style="margin-bottom:8px">
+      <span class="panel-title">Command Palette</span>
+      <span class="panel-sub"><kbd>Esc</kbd> to close</span>
+    </div>
+    <input type="text" id="cmd-input" style="width:100%" placeholder="Jump to view, 3D camera, agent, or action…" oninput="renderPalette(this.value)">
+    <div class="cmd-list" id="cmd-list"></div>
+  </div>
+</div>
+
+<script src="/assets/app.js"></script>
+<script type="module" src="/assets/office3d.js"></script>
+</body>
+</html>
