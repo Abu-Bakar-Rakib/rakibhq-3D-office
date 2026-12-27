@@ -43,9 +43,27 @@ check("no-key message shown", task["output"] == app.NO_KEY_MSG)
 check("no-key task cannot be approved", app.decide(task["id"], approve=True) is None)
 check("state has_key False", app.get_state()["has_key"] is False)
 
-# 3. Lifecycle with mocked Gemini
+# 3. Lifecycle with mocked Gemini (and mocked job feed for background requeue)
+_orig_fetch = app._fetch_json
+def _mock_fetch(url, timeout=6):
+    if "remotive" in url:
+        return {"jobs": [
+            {"title": "Junior AI/ML Engineer", "company_name": "DhakaAI", "candidate_required_location": "Worldwide", "tags": ["python", "llm", "rag"], "url": "https://example.com/j1", "publication_date": "2026-12-27"},
+            {"title": "Senior Sales Manager", "company_name": "SalesCorp", "candidate_required_location": "US Only", "tags": ["sales"], "url": "https://example.com/j2", "publication_date": "2026-12-26"},
+        ]}
+    if "remoteok" in url:
+        return [{"legal": "notice"}, {"position": "Junior AI/ML Engineer", "company": "DhakaAI", "location": "Worldwide", "tags": ["ai"], "url": "https://example.com/j1", "date": "2026-12-27"}]
+    return {}
+
+app._fetch_json = _mock_fetch
 app.call_gemini = lambda key, system, user: f"MOCK OUTPUT for: {user}"
 app.save_settings("test-key-123")
+import time as _time
+for _ in range(30):
+    t1 = app.get_task(task["id"])
+    if t1 and t1["status"] == "waiting" and t1["output"] != app.NO_KEY_MSG:
+        break
+    _time.sleep(0.05)
 check("state has_key True after save", app.get_state()["has_key"] is True)
 check("key never in state", "test-key-123" not in str(app.get_state()))
 
@@ -91,22 +109,11 @@ check("retry error task -> waiting", retried["status"] == "waiting")
 check("history passed to agent", "RECENT OFFICE HISTORY" in seen_prompts[-1])
 
 # 7. Live job feed normalization, ranking, deduplication, and job_hunter injection
-_orig_fetch = app._fetch_json
-def _mock_fetch(url, timeout=6):
-    if "remotive" in url:
-        return {"jobs": [
-            {"title": "Junior AI/ML Engineer", "company_name": "DhakaAI", "candidate_required_location": "Worldwide", "tags": ["python", "llm", "rag"], "url": "https://example.com/j1", "publication_date": "2026-12-27"},
-            {"title": "Senior Sales Manager", "company_name": "SalesCorp", "candidate_required_location": "US Only", "tags": ["sales"], "url": "https://example.com/j2", "publication_date": "2026-12-26"},
-        ]}
-    if "remoteok" in url:
-        return [{"legal": "notice"}, {"position": "Junior AI/ML Engineer", "company": "DhakaAI", "location": "Worldwide", "tags": ["ai"], "url": "https://example.com/j1", "date": "2026-12-27"}]
-    return {}
-
-app._fetch_json = _mock_fetch
 live_jobs = app.fetch_live_jobs("find remote AI ML job")
 check("live jobs fetched, deduped & filtered", len(live_jobs) == 1 and live_jobs[0]["title"] == "Junior AI/ML Engineer")
 task6 = app.create_order("find remote AI ML job", execute_async=False)
-check("job_hunter receives LIVE JOB FEED", "LIVE JOB FEED" in seen_prompts[-1] and "https://example.com/j1" in seen_prompts[-1])
+job_prompt = next((p for p in reversed(seen_prompts) if "find remote AI ML job" in p), "")
+check("job_hunter receives LIVE JOB FEED", "LIVE JOB FEED" in job_prompt and "https://example.com/j1" in job_prompt)
 app._fetch_json = _orig_fetch
 
 # 8. Startup recovery for orphaned 'working' tasks
