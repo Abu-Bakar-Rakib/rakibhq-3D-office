@@ -208,17 +208,22 @@ function toggleTheme() {
   const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
   applyTheme(cur === "dark" ? "light" : "dark");
 }
+function syncSoundButtons() {
+  const txt = window.__soundOn ? "Sound On" : "Mute";
+  const btn = document.getElementById("sound-btn");
+  if (btn) btn.textContent = txt;
+  const btn2 = document.getElementById("sound-btn-2");
+  if (btn2) btn2.textContent = window.__soundOn ? "Sound: On" : "Sound: Off";
+}
 function toggleSound() {
   window.__soundOn = !window.__soundOn;
   try { localStorage.setItem("rakibhq_sound", window.__soundOn ? "1" : "0"); } catch {}
-  const btn = document.getElementById("sound-btn");
-  if (btn) btn.textContent = window.__soundOn ? "Sound On" : "Mute";
+  syncSoundButtons();
   if (window.__soundOn) playChime();
 }
 applyTheme((() => { try { return localStorage.getItem("rakibhq_theme") || "light"; } catch { return "light"; } })());
 {
-  const sbtn = document.getElementById("sound-btn");
-  if (sbtn) sbtn.textContent = window.__soundOn ? "Sound On" : "Mute";
+  syncSoundButtons();
   const nbtn = document.getElementById("notif-btn");
   if (nbtn) nbtn.textContent = window.__notifOn ? "Notifications: On" : "Enable Browser Notifications";
 }
@@ -1201,6 +1206,11 @@ async function refresh() {
 
     renderHudRoster(s.agents);
     renderChatChannels();
+    // Auto-refresh active open chat when scheduler/background posts new messages
+    const chatOpen = !document.querySelector(".app")?.classList.contains("chat-collapsed");
+    if (chatOpen && !document.hidden && !window.__chatSending && (s.unread?.[window.__activeChannel] || 0) > 0) {
+      loadChatMessages(window.__activeChannel, true);
+    }
     renderMeeting(s.meeting);
     renderTray(s);
     renderJobs(s);

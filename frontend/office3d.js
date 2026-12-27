@@ -501,9 +501,11 @@ bossHair.position.set(0, 0.02, -0.01);
 bossHeadPivot.add(bossHair);
 [-0.05, 0.05].forEach(ex => addBox(bossHeadPivot, 0.025, 0.02, 0.02, new THREE.MeshBasicMaterial({ color: 0x0f172a }), ex, 0.015, 0.138, false));
 
-const bossLabel = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeLabelTexture("👑", "Boss Rakib", "waiting-approval"), transparent: true }));
-bossLabel.position.set(0, 1.85, 0);
-bossLabel.scale.set(1.45, 0.34, 1);
+const bossLabelTex = makePlaqueTexture("👑 Boss Rakib");
+const bossLabel = new THREE.Sprite(new THREE.SpriteMaterial({ map: bossLabelTex, transparent: true, depthTest: false }));
+bossLabel.position.set(0, 1.92, 0);
+bossLabel.scale.set(1.95, 0.44, 1);
+bossLabel.renderOrder = 10;
 bossAvatar.add(bossLabel);
 
 // --- Meeting & Lounge ---
@@ -651,7 +653,10 @@ selectionHalo.position.set(0, 0.025, 0);
 selectionHalo.visible = false;
 room.add(selectionHalo);
 
+let selectedAgentId = null;
+
 window.highlightAgent3D = function(agentId) {
+  selectedAgentId = agentId || null;
   const actor = agentActors[agentId];
   if (!actor) { selectionHalo.visible = false; return; }
   selectionHalo.position.set(actor.actorRoot.position.x, 0.025, actor.actorRoot.position.z);
@@ -865,9 +870,10 @@ function buildAgentStation(spec) {
   labelSprite.renderOrder = 10;
   actorRoot.add(labelSprite);
 
-  const speechSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeSpeechTexture(spec.name, ""), transparent: true }));
+  const speechSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeSpeechTexture(spec.name, ""), transparent: true, depthTest: false }));
   speechSprite.position.set(0, 2.50, 0);
   speechSprite.scale.set(2.35, 0.76, 1);
+  speechSprite.renderOrder = 12;
   speechSprite.visible = false;
   actorRoot.add(speechSprite);
 
@@ -905,7 +911,7 @@ let bossNodTimer = 0;
 function nodePosition(id) {
   if (id === "boss") return new THREE.Vector3(-7.2, 1.4, -4.5);
   const a = agentActors[id];
-  return a ? new THREE.Vector3(a.spec.x, 1.5, a.spec.z) : new THREE.Vector3(0, 1.5, 0);
+  return a ? new THREE.Vector3(a.actorRoot.position.x, 1.5, a.actorRoot.position.z) : new THREE.Vector3(0, 1.5, 0);
 }
 
 window.spawnOfficeBeam = function(fromId, toId, colorHex) {
@@ -933,6 +939,8 @@ window.setAgentTyping3D = function(agentId, isTyping) {
   actor.labelSprite.material.map.dispose();
   actor.labelSprite.material.map = makeLabelTexture(actor.spec.emoji, actor.spec.name, eff);
   actor.labelSprite.material.needsUpdate = true;
+  drawMonitorScreen(actor.scrCtx, eff, 0, actor.accentHex);
+  actor.scrTex.needsUpdate = true;
 };
 
 // --- Day / Night Theme Sync ---
@@ -943,7 +951,7 @@ window.setOfficeTheme = function(isDark) {
   sun.intensity = isDark ? 0.35 : 1.65;
   hemi.intensity = isDark ? 0.45 : 0.90;
   warmInterior.intensity = isDark ? 1.25 : 0.40;
-  bldgMat.color.setHex(isDark ? 0x1e293b : 0x64748b);
+  bldgMat.color.setHex(isDark ? 0x1e293b : 0x7c8ea3);
 };
 window.setOfficeTheme(document.documentElement.getAttribute("data-theme") === "dark");
 
@@ -1092,6 +1100,10 @@ function animate(nowMs) {
   }
 
   if (selectionHalo.visible) {
+    if (selectedAgentId && agentActors[selectedAgentId]) {
+      const sa = agentActors[selectedAgentId];
+      selectionHalo.position.set(sa.actorRoot.position.x, 0.025, sa.actorRoot.position.z);
+    }
     haloMat.opacity = 0.55 + Math.sin(t * 4) * 0.25;
   }
 
