@@ -562,6 +562,7 @@ function renderChatMessages() {
   box.innerHTML = (html + draftHtml) || '<div class="empty-state" style="margin:auto 0">No messages yet. Say hi or @mention an agent!</div>';
   if (wasAtBottom || chatScrollStick) {
     box.scrollTop = box.scrollHeight;
+    requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
     document.getElementById("chat-new-pill").style.display = "none";
   } else {
     document.getElementById("chat-new-pill").style.display = "block";

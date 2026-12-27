@@ -38,9 +38,9 @@ let chatReframeOpen = !document.querySelector(".app")?.classList.contains("chat-
 let userOrbited = false;
 
 const PRESETS = {
-  overview: { pos: new THREE.Vector3(0.2, 10.6, 15.6), target: new THREE.Vector3(-0.2, 0.9, -0.6), btn: "btn-overview" },
-  boss: { pos: new THREE.Vector3(-2.3, 4.0, 1.3), target: new THREE.Vector3(-7.2, 1.0, -4.4), btn: "btn-boss" },
-  agents: { pos: new THREE.Vector3(2.6, 4.3, 4.6), target: new THREE.Vector3(2.6, 0.9, -3.2), btn: "btn-agents" },
+  overview: { pos: new THREE.Vector3(0.4, 11.8, 17.8), target: new THREE.Vector3(0.0, 1.35, -0.8), btn: "btn-overview" },
+  boss: { pos: new THREE.Vector3(-2.3, 4.4, 1.5), target: new THREE.Vector3(-7.2, 1.0, -4.4), btn: "btn-boss" },
+  agents: { pos: new THREE.Vector3(2.8, 6.2, 6.0), target: new THREE.Vector3(2.8, 0.85, -3.2), btn: "btn-agents" },
   meeting: { pos: new THREE.Vector3(-2.2, 4.6, 9.0), target: new THREE.Vector3(-6.8, 0.8, 4.3), btn: "btn-meeting" },
   lounge: { pos: new THREE.Vector3(1.8, 4.4, 8.8), target: new THREE.Vector3(6.8, 0.8, 4.4), btn: "btn-lounge" },
 };
@@ -50,15 +50,15 @@ function computeOverviewFrame(isChatOpen) {
   const h = container.clientHeight || 420;
   const aspect = Math.max(0.6, w / Math.max(1, h));
   const useWide = isChatOpen || aspect < 1.5;
-  const fov = useWide ? 50 : 44;
+  const fov = useWide ? 50 : 45;
   const vFovRad = THREE.MathUtils.degToRad(fov);
   const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
-  // Ensure full office width (meeting table x≈-8.6 to lounge x≈8.6) fits horizontally.
-  const requiredDist = 11.4 / Math.max(0.32, Math.tan(hFovRad / 2));
-  const dist = useWide ? THREE.MathUtils.clamp(requiredDist, 17.5, 29.0) : 15.6;
-  const z = useWide ? dist * 0.88 : PRESETS.overview.pos.z;
-  const y = useWide ? Math.max(11.4, dist * 0.56) : PRESETS.overview.pos.y;
-  const tgt = useWide ? new THREE.Vector3(0.0, 0.65, 0.35) : PRESETS.overview.target.clone();
+  // Keep right wall, bookshelf, plants, meeting table, and ceiling windows clear of toolbar & chat edge.
+  const requiredDist = 12.2 / Math.max(0.32, Math.tan(hFovRad / 2));
+  const dist = useWide ? THREE.MathUtils.clamp(requiredDist, 18.8, 30.0) : 17.8;
+  const z = useWide ? dist * 0.90 : PRESETS.overview.pos.z;
+  const y = useWide ? Math.max(12.2, dist * 0.60) : PRESETS.overview.pos.y;
+  const tgt = useWide ? new THREE.Vector3(0.0, 1.25, -0.2) : PRESETS.overview.target.clone();
   return { pos: new THREE.Vector3(useWide ? 0.0 : PRESETS.overview.pos.x, y, z), target: tgt, fov };
 }
 
@@ -376,8 +376,31 @@ floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 room.add(floor);
 
+function makeRugTexture() {
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#263549";
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= 256; i += 32) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(96, 165, 250, 0.25)";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(12, 12, 232, 232);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(24, 24, 208, 208);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 addBox(room, 5.8, 0.016, 5.2, new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.95 }), -7.2, 0.008, -4.5, false);
-addBox(room, 9.6, 0.016, 6.6, new THREE.MeshStandardMaterial({ color: 0x243247, roughness: 0.95 }), 2.8, 0.008, -3.2, false);
+addBox(room, 9.6, 0.016, 6.6, new THREE.MeshStandardMaterial({ map: makeRugTexture(), roughness: 0.95 }), 2.8, 0.008, -3.2, false);
 addBox(room, 6.0, 0.016, 5.2, new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.95 }), -6.8, 0.008, 4.3, false);
 addBox(room, 6.0, 0.016, 5.0, new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.95 }), 6.6, 0.008, 4.4, false);
 
@@ -503,8 +526,8 @@ bossHeadPivot.add(bossHair);
 
 const bossLabelTex = makePlaqueTexture("👑 Boss Rakib");
 const bossLabel = new THREE.Sprite(new THREE.SpriteMaterial({ map: bossLabelTex, transparent: true, depthTest: false }));
-bossLabel.position.set(0, 1.92, 0);
-bossLabel.scale.set(1.95, 0.44, 1);
+bossLabel.position.set(0, 1.82, 0);
+bossLabel.scale.set(1.32, 0.30, 1);
 bossLabel.renderOrder = 10;
 bossAvatar.add(bossLabel);
 
@@ -576,11 +599,47 @@ function buildPlant(parent, x, z, scale = 1) {
   });
   parent.add(g);
 }
-buildPlant(room, -10.2, -7.1, 1.15);
-buildPlant(room, -3.2, -1.2, 0.95);
-buildPlant(room, -10.2, 7.0, 1.1);
-buildPlant(room, 9.8, 7.0, 1.15);
-buildPlant(room, 9.8, -7.1, 1.0);
+buildPlant(room, -10.0, -7.0, 1.1);
+buildPlant(room, -3.2, -1.2, 0.92);
+buildPlant(room, -10.0, 6.8, 1.05);
+buildPlant(room, 8.3, 6.4, 1.02);
+buildPlant(room, 8.8, -6.6, 0.95);
+
+// Center carpet props so space between desks feels intentional and alive
+const hubTable = new THREE.Group();
+hubTable.position.set(2.9, 0, -3.15);
+room.add(hubTable);
+addBox(hubTable, 1.35, 0.06, 0.72, matDeskWood, 0, 0.46, 0);
+[[-0.58, -0.28], [0.58, -0.28], [-0.58, 0.28], [0.58, 0.28]].forEach(([dx, dz]) => {
+  addBox(hubTable, 0.05, 0.44, 0.05, matTrim, dx, 0.22, dz);
+});
+// Small tabletop succulent & stacked notebooks
+const miniPot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.16, 8), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 }));
+miniPot.position.set(-0.36, 0.57, 0); miniPot.castShadow = true; hubTable.add(miniPot);
+const miniLeaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12, 0), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.7 }));
+miniLeaf.position.set(-0.36, 0.70, 0); hubTable.add(miniLeaf);
+addBox(hubTable, 0.30, 0.04, 0.22, new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.6 }), 0.26, 0.51, 0.05);
+addBox(hubTable, 0.26, 0.035, 0.19, new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.6 }), 0.26, 0.55, 0.03);
+
+// Warm modern floor lamp flanking the agent workspace rug
+const lampGroup = new THREE.Group();
+lampGroup.position.set(-1.75, 0, -3.15);
+room.add(lampGroup);
+const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.06, 12), matTrim);
+lampBase.position.y = 0.03; lampGroup.add(lampBase);
+const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.85, 8), matTrim);
+lampPole.position.y = 0.96; lampPole.castShadow = true; lampGroup.add(lampPole);
+const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 0.34, 12, 1, true), new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfde68a, emissiveIntensity: 0.35, side: THREE.DoubleSide }));
+lampShade.position.y = 1.92; lampGroup.add(lampShade);
+
+// Small side credenza/printer unit centered on back wall behind desks
+const credenza = new THREE.Group();
+credenza.position.set(2.4, 0, -7.25);
+room.add(credenza);
+addBox(credenza, 1.55, 0.68, 0.50, matBossWood, 0, 0.34, 0);
+addBox(credenza, 0.48, 0.20, 0.36, matWhite, -0.35, 0.78, 0);
+addBox(credenza, 0.22, 0.05, 0.18, matTrim, -0.35, 0.90, 0);
+addBox(credenza, 0.28, 0.10, 0.22, new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.6 }), 0.35, 0.73, 0);
 
 addBox(room, 0.08, 1.45, 2.35, matTrim, 10.85, 1.9, -2.8);
 const wbMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.22, 1.32), new THREE.MeshStandardMaterial({ map: makeWhiteboardTexture(), roughness: 0.35 }));
@@ -607,36 +666,39 @@ const clockCtx = clockCanvas.getContext("2d");
 drawClockFace(clockCtx, new Date());
 const clockTex = new THREE.CanvasTexture(clockCanvas);
 clockTex.colorSpace = THREE.SRGBColorSpace;
-const clockMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 18), matTrim);
+const clockHolder = new THREE.Group();
+clockHolder.position.set(10.82, 3.12, -2.8);
+clockHolder.rotation.y = -Math.PI / 2;
+const clockMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.40, 0.06, 18), matTrim);
 clockMesh.rotation.x = Math.PI / 2;
-clockMesh.position.set(2.6, 2.95, -7.82);
-const clockFace = new THREE.Mesh(new THREE.CircleGeometry(0.38, 18), new THREE.MeshBasicMaterial({ map: clockTex }));
+const clockFace = new THREE.Mesh(new THREE.CircleGeometry(0.36, 18), new THREE.MeshBasicMaterial({ map: clockTex }));
 clockFace.rotation.x = -Math.PI / 2;
 clockFace.position.y = 0.032;
 clockMesh.add(clockFace);
-room.add(clockMesh);
+clockHolder.add(clockMesh);
+room.add(clockHolder);
 
-// --- 4 Agent Workstations + Articulated Walkable Humans ---
+// --- 4 Agent Workstations + Articulated Walkable Humans (staggered so all 4 heads/desks stay clear) ---
 const AGENT_SPECS = [
   {
-    id: "chief", name: "Chief of Staff", emoji: "🧭", x: 0.2, z: -5.0, shirt: 0x2563eb, hair: 0x1e293b, acc: "tie",
+    id: "chief", name: "Chief of Staff", emoji: "🧭", x: -0.45, z: -4.9, shirt: 0x2563eb, hair: 0x1e293b, acc: "tie",
     chairIdx: 0,
-    walkPath: [[0.2, -5.85], [-2.2, -5.85], [-2.2, 1.4], [-3.8, 3.6]],
+    walkPath: [[-0.45, -5.75], [-2.3, -5.75], [-2.3, 1.4], [-3.8, 3.6]],
   },
   {
-    id: "job_hunter", name: "Job Hunter", emoji: "🎯", x: 5.0, z: -5.0, shirt: 0x059669, hair: 0x292524, acc: "badge",
+    id: "job_hunter", name: "Job Hunter", emoji: "🎯", x: 4.35, z: -4.9, shirt: 0x059669, hair: 0x292524, acc: "badge",
     chairIdx: 4,
-    walkPath: [[5.0, -5.85], [7.4, -5.85], [7.4, 1.0], [-3.2, 1.0], [-7.8, 1.8]],
+    walkPath: [[4.35, -5.75], [7.2, -5.75], [7.2, 1.0], [-3.2, 1.0], [-7.8, 1.8]],
   },
   {
-    id: "coder", name: "Coder", emoji: "💻", x: 0.2, z: -1.4, shirt: 0x7c3aed, hair: 0x09090b, acc: "headphones",
+    id: "coder", name: "Coder", emoji: "💻", x: 1.35, z: -1.35, shirt: 0x7c3aed, hair: 0x09090b, acc: "headphones",
     chairIdx: 5,
-    walkPath: [[0.2, -2.35], [-2.0, -2.35], [-2.0, 1.6], [-5.2, 1.9]],
+    walkPath: [[1.35, -2.30], [-2.1, -2.30], [-2.1, 1.6], [-5.2, 1.9]],
   },
   {
-    id: "writer", name: "Writer", emoji: "✍️", x: 5.0, z: -1.4, shirt: 0xd97706, hair: 0x451a03, acc: "glasses",
+    id: "writer", name: "Writer", emoji: "✍️", x: 6.15, z: -1.35, shirt: 0xd97706, hair: 0x451a03, acc: "glasses",
     chairIdx: 3,
-    walkPath: [[5.0, -2.35], [7.9, -2.35], [7.9, 1.5], [-3.2, 1.5], [-9.4, 2.5]],
+    walkPath: [[6.15, -2.30], [7.8, -2.30], [7.8, 1.5], [-3.2, 1.5], [-9.4, 2.5]],
   },
 ];
 
@@ -865,28 +927,26 @@ function buildAgentStation(spec) {
   const labelTex = makeLabelTexture(spec.emoji, spec.name, "idle");
   const labelMat = new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false });
   const labelSprite = new THREE.Sprite(labelMat);
-  labelSprite.position.set(0, 2.02, 0);
-  labelSprite.scale.set(2.35, 0.58, 1);
+  labelSprite.position.set(0, 1.84, 0);
+  labelSprite.scale.set(1.42, 0.34, 1);
   labelSprite.renderOrder = 10;
   actorRoot.add(labelSprite);
 
   const speechSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeSpeechTexture(spec.name, ""), transparent: true, depthTest: false }));
-  speechSprite.position.set(0, 2.50, 0);
-  speechSprite.scale.set(2.35, 0.76, 1);
+  speechSprite.position.set(0, 2.34, 0);
+  speechSprite.scale.set(1.85, 0.60, 1);
   speechSprite.renderOrder = 12;
   speechSprite.visible = false;
   actorRoot.add(speechSprite);
 
-  const ringMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+  // Keep ring/dot hidden to avoid stray floating eye-like markers; status is shown cleanly inside the nameplate.
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8, side: THREE.DoubleSide, transparent: true, opacity: 0 });
   const statusRing = new THREE.Mesh(new THREE.RingGeometry(0.09, 0.14, 16), ringMat);
-  statusRing.rotation.x = -Math.PI / 2;
-  statusRing.position.set(0, 1.60, 0);
-  actorRoot.add(statusRing);
+  statusRing.visible = false;
 
   const dotMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
   const statusDot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), dotMat);
-  statusDot.position.set(0, 1.60, 0);
-  actorRoot.add(statusDot);
+  statusDot.visible = false;
 
   tagClickable(actorRoot, spec.id);
 
@@ -1249,10 +1309,8 @@ function animate(nowMs) {
     a.rightLeg.thigh.rotation.x = damp(a.rightLeg.thigh.rotation.x, rThighX, 10, dt);
     a.rightLeg.knee.rotation.x = damp(a.rightLeg.knee.rotation.x, rKneeX, 10, dt);
 
-    a.labelSprite.position.y = a.pelvis.position.y + 1.54;
-    a.speechSprite.position.y = a.pelvis.position.y + 2.22;
-    a.statusRing.position.y = a.pelvis.position.y + 1.12;
-    a.statusDot.position.y = a.pelvis.position.y + 1.12;
+    a.labelSprite.position.y = a.pelvis.position.y + 1.38;
+    a.speechSprite.position.y = a.pelvis.position.y + 1.88;
 
     a.upper.rotation.x = damp(a.upper.rotation.x, upperRx, 8, dt);
     a.headPivot.rotation.x = damp(a.headPivot.rotation.x, headRx, 8, dt);
