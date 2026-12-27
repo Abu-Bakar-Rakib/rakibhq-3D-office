@@ -101,7 +101,7 @@
           Menu
         </button>
         <span id="view-title">3D Office Studio</span>
-        <span class="header-sub" id="top-agents-pill">4 agents ready · Approval required before anything is sent</span>
+        <span class="header-sub" id="top-agents-pill">4 agents ready</span>
       </div>
       <div class="header-right">
         <button type="button" class="cmd-trigger" onclick="openPalette()">
@@ -170,7 +170,7 @@
                   <button type="button" class="chip" onclick="useTemplate('Find remote AI/ML or Python jobs and draft an application mail','job_hunter')">Find AI/ML Jobs</button>
                   <button type="button" class="chip" onclick="useTemplate('Write a clean Python script to ','coder')">Python Task</button>
                   <button type="button" class="chip" onclick="useTemplate('Write a short, honest LinkedIn post about ','writer')">LinkedIn Post</button>
-                  <button type="button" class="chip" onclick="useTemplate('Find AI/ML jobs and write a LinkedIn post about my Banglish-RAG-Assistant project','chief')">Multi-Agent</button>
+                  <button type="button" class="chip" onclick="callMeetingQuick()">Call Meeting</button>
                 </div>
                 <div class="order-row">
                   <select id="agent">
@@ -186,6 +186,18 @@
                   <button class="btn-primary" onclick="sendOrder()">Send Order</button>
                 </div>
               </div>
+            </div>
+
+            <div class="panel meeting-panel" id="meeting-panel">
+              <div class="panel-head">
+                <div style="display:flex;align-items:center;gap:8px;min-width:0">
+                  <h2 class="panel-title">Meeting Room</h2>
+                  <span class="st-tag working" id="meeting-badge">Gathering</span>
+                </div>
+                <button type="button" class="btn-ghost" onclick="endMeetingUI()">End Meeting</button>
+              </div>
+              <div class="panel-sub" id="meeting-topic" style="margin-bottom:8px"></div>
+              <div class="meeting-list" id="meeting-transcript"></div>
             </div>
 
             <div class="panel panel-fill">

@@ -327,6 +327,16 @@ button, input, select, textarea { font: inherit; }
   box-shadow: var(--shadow-sm);
 }
 .panel-fill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.meeting-panel { border-color: var(--accent-border); background: var(--surface); display: none; flex-direction: column; max-height: 280px; }
+.meeting-panel.open { display: flex; }
+.meeting-list { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.meeting-msg {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--r-sm); padding: 8px 10px; font-size: 12px;
+}
+.meeting-msg.active-speaker { border-color: var(--accent); background: var(--accent-soft); }
+.meeting-msg-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 3px; }
+.meeting-msg-text { color: var(--text-2); line-height: 1.5; }
 .panel-head {
   display: flex; justify-content: space-between; align-items: center;
   gap: 8px; margin-bottom: 10px; flex-wrap: wrap;

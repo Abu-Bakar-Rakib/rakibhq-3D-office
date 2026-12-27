@@ -67,6 +67,17 @@ def init_db():
             status TEXT NOT NULL DEFAULT 'found',
             created TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS meetings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            topic TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'gathering',
+            active_speaker TEXT DEFAULT '',
+            transcript TEXT NOT NULL DEFAULT '[]',
+            summary TEXT DEFAULT '',
+            task_id INTEGER DEFAULT NULL,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
         """
     )
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(tasks)").fetchall()}
@@ -87,6 +98,10 @@ def init_db():
         ("Agent error: interrupted by server restart", now()),
     )
     recovered = cur.rowcount
+    conn.execute(
+        "UPDATE meetings SET status='ended', active_speaker='', updated=? WHERE status IN ('gathering', 'discussing')",
+        (now(),),
+    )
     conn.commit()
     conn.close()
     if recovered:
@@ -205,6 +220,78 @@ def update_job_status(job_id, status):
         return None
     log_activity(f"Marked job '{row['title']}' at {row['company']} as {status}")
     return dict(row)
+
+
+def create_meeting(topic):
+    """Create a new meeting session in gathering status."""
+    conn = db()
+    ts = now()
+    cur = conn.execute(
+        "INSERT INTO meetings (topic, status, active_speaker, transcript, summary, created, updated) "
+        "VALUES (?, 'gathering', 'chief', '[]', '', ?, ?)",
+        (topic, ts, ts),
+    )
+    mid = cur.lastrowid
+    conn.commit()
+    conn.close()
+    return get_meeting(mid)
+
+
+def _decode_meeting(row):
+    if not row:
+        return None
+    d = dict(row)
+    try:
+        d["transcript"] = json.loads(d.get("transcript") or "[]")
+    except json.JSONDecodeError:
+        d["transcript"] = []
+    return d
+
+
+def get_meeting(meeting_id):
+    """Fetch a single meeting by ID."""
+    conn = db()
+    row = conn.execute("SELECT * FROM meetings WHERE id=?", (meeting_id,)).fetchone()
+    conn.close()
+    return _decode_meeting(row)
+
+
+def get_latest_meeting():
+    """Return the most recent meeting (if any)."""
+    conn = db()
+    row = conn.execute("SELECT * FROM meetings ORDER BY id DESC LIMIT 1").fetchone()
+    conn.close()
+    return _decode_meeting(row)
+
+
+def update_meeting(meeting_id, status=None, active_speaker=None, transcript=None, summary=None, task_id=None):
+    """Update fields on a meeting record."""
+    fields = []
+    params = []
+    if status is not None:
+        fields.append("status=?")
+        params.append(status)
+    if active_speaker is not None:
+        fields.append("active_speaker=?")
+        params.append(active_speaker)
+    if transcript is not None:
+        fields.append("transcript=?")
+        params.append(json.dumps(transcript))
+    if summary is not None:
+        fields.append("summary=?")
+        params.append(summary)
+    if task_id is not None:
+        fields.append("task_id=?")
+        params.append(task_id)
+    if not fields:
+        return get_meeting(meeting_id)
+    fields.append("updated=?")
+    params.extend([now(), meeting_id])
+    conn = db()
+    conn.execute(f"UPDATE meetings SET {', '.join(fields)} WHERE id=?", params)
+    conn.commit()
+    conn.close()
+    return get_meeting(meeting_id)
 
 
 def load_config():

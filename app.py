@@ -49,6 +49,10 @@ build_recent_context = _agents.build_recent_context
 execute_task = _agents.execute_task
 create_order = _agents.create_order
 create_briefing = _agents.create_briefing
+start_meeting = _agents.start_meeting
+end_meeting = _agents.end_meeting
+run_meeting = _agents.run_meeting
+extract_meeting_topic = _agents.extract_meeting_topic
 edit_task_output = _agents.edit_task_output
 decide = _agents.decide
 retry_task = _agents.retry_task
@@ -151,6 +155,20 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/briefing":
             task = create_briefing()
             self.send_json({"task": task})
+        elif path == "/api/meeting":
+            topic = data.get("topic", "")
+            if topic is not None and not isinstance(topic, str):
+                self.send_json({"error": "topic must be a string"}, 400)
+                return
+            res = start_meeting(topic)
+            self.send_json(res)
+        elif path == "/api/meeting/end":
+            mid = self._parse_int(data) if "id" in data else None
+            if "id" in data and mid is None:
+                self.send_json({"error": "invalid meeting id"}, 400)
+                return
+            m = end_meeting(mid)
+            self.send_json({"meeting": m} if m else {"error": "no active meeting"}, 200 if m else 400)
         elif path == "/api/edit":
             task_id = self._parse_int(data)
             try:

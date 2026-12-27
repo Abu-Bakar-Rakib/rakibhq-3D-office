@@ -137,6 +137,23 @@ check("edit waiting draft succeeds", edited is not None and edited["output"] == 
 app.decide(parent_task["id"], approve=True)
 check("edit done draft refused", app.edit_task_output(parent_task["id"], "Late edit") is None)
 
+# 9b. All-Hands Meeting Mode ("call a meeting")
+check("extract_meeting_topic default", app.extract_meeting_topic("call a meeting") is not None)
+check("extract_meeting_topic custom", app.extract_meeting_topic("call a meeting about AI job strategy") == "AI job strategy")
+check("non-meeting not detected", app.extract_meeting_topic("Write a LinkedIn post") is None)
+
+app.call_gemini = lambda key, system, user: "Let us focus on LLM/RAG outreach and VoltFix demo."
+meet_task = app.create_order("call a meeting about Q1 goals", execute_async=False)
+st_after_meet = app.get_state()
+m_obj = st_after_meet["meeting"]
+check("meeting created and concluded", m_obj is not None and m_obj["status"] == "concluded")
+check("meeting topic extracted", m_obj["topic"] == "Q1 goals")
+check("meeting has 5 speaker turns across 4 agents", len(m_obj["transcript"]) == 5 and {t["agent"] for t in m_obj["transcript"]} == {"chief", "job_hunter", "coder", "writer"})
+check("meeting minutes waiting boss approval", meet_task["status"] == "waiting" and "Meeting Minutes: Q1 goals" in meet_task["output"])
+ended_m = app.end_meeting(m_obj["id"])
+check("end_meeting transitions to ended", ended_m is not None and ended_m["status"] == "ended")
+check("double end_meeting returns None", app.end_meeting(m_obj["id"]) is None)
+
 # 10. HTTP handler input validation, static assets, profile, job status, retry/clear
 import http.client
 import json
@@ -196,6 +213,16 @@ st, _ = req("POST", "/api/order", {"text": 123, "agent": []})
 check("POST /api/order invalid types -> 400", st == 400)
 st, _ = req("POST", "/api/order", "[1, 2, 3]")
 check("POST /api/order non-dict JSON -> 400", st == 400)
+st, _ = req("POST", "/api/meeting", {"topic": 123})
+check("POST /api/meeting non-str topic -> 400", st == 400)
+st, body = req("POST", "/api/meeting", {"topic": "Weekly standup"})
+m_http = json.loads(body).get("meeting")
+check("POST /api/meeting starts -> 200", st == 200 and m_http is not None)
+st, _ = req("POST", "/api/meeting/end", {"id": m_http["id"]})
+check("POST /api/meeting/end -> 200", st == 200)
+st, _ = req("POST", "/api/meeting/end", {"id": m_http["id"]})
+check("POST /api/meeting/end twice -> 400", st == 400)
+
 st, body = req("POST", "/api/clear", {})
 check("POST /api/clear returns 200", st == 200 and json.loads(body)["cleared"] >= 1)
 srv.shutdown()

@@ -225,6 +225,52 @@ function drawClockFace(ctx, date) {
   ctx.beginPath(); ctx.arc(128, 128, 6, 0, Math.PI * 2); ctx.fill();
 }
 
+function makeSpeechTexture(speakerName, text) {
+  const c = document.createElement("canvas");
+  c.width = 480; c.height = 156;
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, 480, 156);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+  ctx.beginPath();
+  ctx.roundRect(10, 8, 460, 122, 16);
+  ctx.fill();
+  ctx.strokeStyle = "#2563eb";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+  ctx.beginPath();
+  ctx.moveTo(226, 128); ctx.lineTo(240, 148); ctx.lineTo(254, 128);
+  ctx.closePath(); ctx.fill();
+
+  ctx.fillStyle = "#2563eb";
+  ctx.font = "bold 20px system-ui, sans-serif";
+  ctx.fillText(speakerName, 26, 36);
+
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "19px system-ui, sans-serif";
+  const words = (text || "Thinking...").replace(/\s+/g, " ").trim().split(" ");
+  const lines = [];
+  let cur = "";
+  for (const w of words) {
+    const nxt = cur ? cur + " " + w : w;
+    if (ctx.measureText(nxt).width > 426) {
+      if (cur) lines.push(cur);
+      cur = w;
+      if (lines.length >= 2) break;
+    } else {
+      cur = nxt;
+    }
+  }
+  if (cur && lines.length < 3) lines.push(cur);
+  if (lines.length === 3 && words.join(" ").length > lines.join(" ").length) {
+    lines[2] = lines[2].slice(0, Math.max(0, lines[2].length - 3)) + "...";
+  }
+  lines.forEach((ln, i) => ctx.fillText(ln, 26, 68 + i * 24));
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function makeLabelTexture(emoji, name, status) {
   const c = document.createElement("canvas");
   c.width = 360; c.height = 84;
@@ -428,11 +474,14 @@ meetGroup.add(mPedestal);
 const puck = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.04, 10), matTrim);
 puck.position.set(-6.8, 0.79, 4.3);
 meetGroup.add(puck);
+const meetChairs = [];
 for (let i = 0; i < 6; i++) {
   const ang = (i / 6) * Math.PI * 2;
   const cx = -6.8 + Math.cos(ang) * 2.15;
   const cz = 4.3 + Math.sin(ang) * 1.72;
-  buildChair(meetGroup, cx, cz, Math.atan2(-6.8 - cx, 4.3 - cz), 0x334155, false);
+  const rotY = Math.atan2(-6.8 - cx, 4.3 - cz);
+  buildChair(meetGroup, cx, cz, rotY, 0x334155, false);
+  meetChairs.push({ x: cx, z: cz, rotY });
 }
 
 const loungeGroup = new THREE.Group();
@@ -518,12 +567,28 @@ clockFace.position.y = 0.032;
 clockMesh.add(clockFace);
 room.add(clockMesh);
 
-// --- 4 Agent Workstations + Articulated Humans ---
+// --- 4 Agent Workstations + Articulated Walkable Humans ---
 const AGENT_SPECS = [
-  { id: "chief",      name: "Chief of Staff", emoji: "🧭", x: 0.2, z: -5.0, shirt: 0x2563eb, hair: 0x1e293b, acc: "tie" },
-  { id: "job_hunter", name: "Job Hunter",     emoji: "🎯", x: 5.0, z: -5.0, shirt: 0x059669, hair: 0x292524, acc: "badge" },
-  { id: "coder",      name: "Coder",          emoji: "💻", x: 0.2, z: -1.4, shirt: 0x7c3aed, hair: 0x09090b, acc: "headphones" },
-  { id: "writer",     name: "Writer",         emoji: "✍️", x: 5.0, z: -1.4, shirt: 0xd97706, hair: 0x451a03, acc: "glasses" },
+  {
+    id: "chief", name: "Chief of Staff", emoji: "🧭", x: 0.2, z: -5.0, shirt: 0x2563eb, hair: 0x1e293b, acc: "tie",
+    chairIdx: 0,
+    walkPath: [[0.2, -5.85], [-2.2, -5.85], [-2.2, 1.4], [-3.8, 3.6]],
+  },
+  {
+    id: "job_hunter", name: "Job Hunter", emoji: "🎯", x: 5.0, z: -5.0, shirt: 0x059669, hair: 0x292524, acc: "badge",
+    chairIdx: 4,
+    walkPath: [[5.0, -5.85], [7.4, -5.85], [7.4, 1.0], [-3.2, 1.0], [-7.8, 1.8]],
+  },
+  {
+    id: "coder", name: "Coder", emoji: "💻", x: 0.2, z: -1.4, shirt: 0x7c3aed, hair: 0x09090b, acc: "headphones",
+    chairIdx: 5,
+    walkPath: [[0.2, -2.35], [-2.0, -2.35], [-2.0, 1.6], [-5.2, 1.9]],
+  },
+  {
+    id: "writer", name: "Writer", emoji: "✍️", x: 5.0, z: -1.4, shirt: 0xd97706, hair: 0x451a03, acc: "glasses",
+    chairIdx: 3,
+    walkPath: [[5.0, -2.35], [7.9, -2.35], [7.9, 1.5], [-3.2, 1.5], [-9.4, 2.5]],
+  },
 ];
 
 addBox(room, 0.05, 0.46, 5.2, matGlass, 2.6, 0.98, -3.2, false);
@@ -543,7 +608,7 @@ room.add(selectionHalo);
 window.highlightAgent3D = function(agentId) {
   const actor = agentActors[agentId];
   if (!actor) { selectionHalo.visible = false; return; }
-  selectionHalo.position.set(actor.spec.x, 0.025, actor.spec.z - 0.15);
+  selectionHalo.position.set(actor.actorRoot.position.x, 0.025, actor.actorRoot.position.z);
   selectionHalo.visible = true;
 };
 
@@ -643,22 +708,41 @@ function buildAgentStation(spec) {
 
   buildChair(station, 0, -0.52, 0, 0x1e293b, false);
 
-  const human = new THREE.Group();
-  human.position.set(0, 0, -0.50);
-  station.add(human);
+  const deskSeatPos = new THREE.Vector3(spec.x, 0, spec.z - 0.50);
+  const mc = meetChairs[spec.chairIdx];
+  const meetSeatPos = new THREE.Vector3(mc.x, 0, mc.z);
+
+  const actorRoot = new THREE.Group();
+  actorRoot.position.copy(deskSeatPos);
+  room.add(actorRoot);
 
   const shirtMat = new THREE.MeshStandardMaterial({ color: spec.shirt, roughness: 0.72 });
   const hairMat = new THREE.MeshStandardMaterial({ color: spec.hair, roughness: 0.85 });
 
-  [-0.10, 0.10].forEach(lx => {
-    addBox(human, 0.13, 0.12, 0.38, matPants, lx, 0.50, 0.14);
-    addBox(human, 0.11, 0.40, 0.12, matPants, lx, 0.25, 0.30);
-    addBox(human, 0.12, 0.07, 0.20, matShoe, lx, 0.035, 0.34);
-  });
+  const pelvis = new THREE.Group();
+  pelvis.position.set(0, 0.48, 0);
+  actorRoot.add(pelvis);
+
+  function buildLeg(sideX) {
+    const thigh = new THREE.Group();
+    thigh.position.set(sideX, 0, 0);
+    pelvis.add(thigh);
+    addBox(thigh, 0.13, 0.36, 0.13, matPants, 0, -0.18, 0);
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.36, 0);
+    thigh.add(knee);
+    addBox(knee, 0.11, 0.38, 0.12, matPants, 0, -0.19, 0);
+    addBox(knee, 0.12, 0.07, 0.20, matShoe, 0, -0.385, 0.04);
+    thigh.rotation.x = -Math.PI / 2;
+    knee.rotation.x = Math.PI / 2;
+    return { thigh, knee };
+  }
+  const leftLeg = buildLeg(-0.10);
+  const rightLeg = buildLeg(0.10);
 
   const upper = new THREE.Group();
-  upper.position.set(0, 0.54, 0);
-  human.add(upper);
+  upper.position.set(0, 0.06, 0);
+  pelvis.add(upper);
 
   addBox(upper, 0.34, 0.44, 0.20, shirtMat, 0, 0.22, 0);
   if (spec.acc === "tie") {
@@ -730,28 +814,37 @@ function buildAgentStation(spec) {
   const labelTex = makeLabelTexture(spec.emoji, spec.name, "idle");
   const labelMat = new THREE.SpriteMaterial({ map: labelTex, transparent: true });
   const labelSprite = new THREE.Sprite(labelMat);
-  labelSprite.position.set(0, 1.88, -0.50);
+  labelSprite.position.set(0, 1.88, 0);
   labelSprite.scale.set(1.55, 0.36, 1);
-  station.add(labelSprite);
+  actorRoot.add(labelSprite);
+
+  const speechSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeSpeechTexture(spec.name, ""), transparent: true }));
+  speechSprite.position.set(0, 2.50, 0);
+  speechSprite.scale.set(2.35, 0.76, 1);
+  speechSprite.visible = false;
+  actorRoot.add(speechSprite);
 
   const ringMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
   const statusRing = new THREE.Mesh(new THREE.RingGeometry(0.09, 0.14, 16), ringMat);
   statusRing.rotation.x = -Math.PI / 2;
-  statusRing.position.set(0, 1.60, -0.50);
-  station.add(statusRing);
+  statusRing.position.set(0, 1.60, 0);
+  actorRoot.add(statusRing);
 
   const dotMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
   const statusDot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), dotMat);
-  statusDot.position.set(0, 1.60, -0.50);
-  station.add(statusDot);
+  statusDot.position.set(0, 1.60, 0);
+  actorRoot.add(statusDot);
 
-  tagClickable(human, spec.id);
-  tagClickable(labelSprite, spec.id);
+  tagClickable(actorRoot, spec.id);
 
   agentActors[spec.id] = {
-    spec, station, upper, headPivot, leftArm, rightArm,
+    spec, station, actorRoot, pelvis, upper, headPivot,
+    leftLeg, rightLeg, leftArm, rightArm,
     mugGroup, mugHome, scrCtx, scrTex, accentHex,
-    lastScrUpdate: 0, labelSprite, ringMat, dotMat, statusRing,
+    lastScrUpdate: 0, labelSprite, speechSprite, lastSpeechKey: "",
+    ringMat, dotMat, statusRing,
+    deskSeatPos, meetSeatPos, meetRotY: mc.rotY,
+    locomotion: "desk_seated", standTimer: 0, waypoints: [], wpIdx: 0, walkPhase: 0,
     status: "idle", sipTimer: 2 + Math.random() * 4, sipPhase: 0,
   };
 }
@@ -791,11 +884,68 @@ window.setOfficeTheme = function(isDark) {
 };
 window.setOfficeTheme(document.documentElement.getAttribute("data-theme") === "dark");
 
+let activeMeetingState = null;
+
+function buildWaypoints(a, toMeeting) {
+  const pts = a.spec.walkPath.map(([x, z]) => new THREE.Vector3(x, 0, z));
+  if (toMeeting) {
+    pts.push(a.meetSeatPos.clone());
+    return pts;
+  }
+  const rev = pts.slice(0, -1).reverse();
+  rev.push(a.deskSeatPos.clone());
+  return rev;
+}
+
 window.onRakibStateUpdate = function(state) {
   if (!state || !state.agents) return;
+  const m = state.meeting || null;
+  const prevMStatus = activeMeetingState ? activeMeetingState.status : null;
+  activeMeetingState = m;
+  const inMeeting = !!(m && (m.status === "gathering" || m.status === "discussing" || m.status === "concluded"));
+
+  if (inMeeting && (!prevMStatus || prevMStatus === "ended")) {
+    if (window.setOfficeView) window.setOfficeView("meeting");
+  } else if (!inMeeting && prevMStatus && prevMStatus !== "ended") {
+    if (window.setOfficeView) window.setOfficeView("overview");
+  }
+
   for (const a of state.agents) {
     const actor = agentActors[a.id];
     if (!actor) continue;
+
+    if (inMeeting && (actor.locomotion === "desk_seated" || actor.locomotion === "standing_for_desk" || actor.locomotion === "walking_to_desk")) {
+      actor.locomotion = "standing_for_meeting";
+      actor.standTimer = 0.42;
+      actor.waypoints = buildWaypoints(actor, true);
+      actor.wpIdx = 0;
+    } else if (!inMeeting && (actor.locomotion === "meeting_seated" || actor.locomotion === "standing_for_meeting" || actor.locomotion === "walking_to_meeting")) {
+      actor.locomotion = "standing_for_desk";
+      actor.standTimer = 0.42;
+      actor.waypoints = buildWaypoints(actor, false);
+      actor.wpIdx = 0;
+    }
+
+    if (inMeeting && actor.locomotion === "meeting_seated" && m.status === "discussing") {
+      const latestTurn = [...(m.transcript || [])].reverse().find(t => t.agent === a.id);
+      const isSpeaking = m.active_speaker === a.id;
+      const showTurn = isSpeaking ? (latestTurn ? latestTurn.text : "Speaking...") : (latestTurn && m.transcript[m.transcript.length - 1]?.agent === a.id ? latestTurn.text : "");
+      if (showTurn) {
+        const key = `${m.id}:${a.id}:${showTurn}`;
+        if (actor.lastSpeechKey !== key) {
+          actor.lastSpeechKey = key;
+          actor.speechSprite.material.map.dispose();
+          actor.speechSprite.material.map = makeSpeechTexture(actor.spec.name, showTurn);
+          actor.speechSprite.material.needsUpdate = true;
+        }
+        actor.speechSprite.visible = true;
+      } else {
+        actor.speechSprite.visible = false;
+      }
+    } else {
+      actor.speechSprite.visible = false;
+    }
+
     if (actor.status !== a.status) {
       actor.status = a.status;
       const col = a.status === "working" ? 0x22c55e : a.status === "waiting-approval" ? 0xfacc15 : 0x94a3b8;
@@ -893,51 +1043,130 @@ function animate(nowMs) {
 
   for (const id of Object.keys(agentActors)) {
     const a = agentActors[id];
+    let pelvisY = 0.48;
+    let lThighX = -Math.PI / 2, lKneeX = Math.PI / 2;
+    let rThighX = -Math.PI / 2, rKneeX = Math.PI / 2;
+    let targetRotY = 0;
     let upperRx = 0, headRx = 0, headRy = 0;
     let lShX = -0.35, lShZ = 0.08, lElX = -0.95;
     let rShX = -0.35, rShZ = -0.08, rElX = -0.95;
     let ringScale = 1.0, ringOpacity = 0.9;
     let targetMug = a.mugHome;
 
-    if (a.status === "working") {
-      upperRx = 0.08 + Math.sin(t * 2.2) * 0.015;
-      headRx = 0.12 + Math.sin(t * 5.2) * 0.035;
-      headRy = Math.sin(t * 1.4) * 0.12;
-      lShX = -0.62 + Math.sin(t * 13) * 0.09;
-      lElX = -0.82 + Math.cos(t * 15) * 0.18;
-      rShX = -0.62 + Math.cos(t * 13) * 0.09;
-      rElX = -0.82 + Math.sin(t * 15) * 0.18;
-      ringScale = 1.08 + Math.sin(t * 4) * 0.08;
-      if (nowMs - a.lastScrUpdate > 140) {
-        a.lastScrUpdate = nowMs;
-        drawMonitorScreen(a.scrCtx, "working", t, a.accentHex);
-        a.scrTex.needsUpdate = true;
+    if (a.locomotion === "standing_for_meeting" || a.locomotion === "standing_for_desk") {
+      pelvisY = 0.78;
+      lThighX = 0; lKneeX = 0; rThighX = 0; rKneeX = 0;
+      lShX = -0.08; lElX = -0.25; rShX = -0.08; rElX = -0.25;
+      targetRotY = a.locomotion === "standing_for_meeting" ? 0 : a.meetRotY;
+      a.standTimer -= dt;
+      if (a.standTimer <= 0) {
+        a.locomotion = a.locomotion === "standing_for_meeting" ? "walking_to_meeting" : "walking_to_desk";
       }
-    } else if (a.status === "waiting-approval") {
-      upperRx = -0.04; headRx = -0.05; headRy = Math.sin(t * 2.0) * 0.10;
-      lShX = -0.22; lElX = -0.65;
-      rShX = -0.25; rShZ = -2.15 + Math.sin(t * 5.5) * 0.25; rElX = -0.45 + Math.cos(t * 5.5) * 0.28;
-      ringScale = 1.15 + Math.sin(t * 5.5) * 0.28;
-      ringOpacity = 0.55 + (Math.sin(t * 5.5) * 0.5 + 0.5) * 0.45;
+    } else if (a.locomotion === "walking_to_meeting" || a.locomotion === "walking_to_desk") {
+      pelvisY = 0.78;
+      const wp = a.waypoints[a.wpIdx];
+      if (wp) {
+        const dx = wp.x - a.actorRoot.position.x;
+        const dz = wp.z - a.actorRoot.position.z;
+        const dist = Math.hypot(dx, dz);
+        const speed = 2.4;
+        if (dist <= speed * dt + 0.04) {
+          a.actorRoot.position.copy(wp);
+          a.wpIdx++;
+          if (a.wpIdx >= a.waypoints.length) {
+            a.locomotion = a.locomotion === "walking_to_meeting" ? "meeting_seated" : "desk_seated";
+          }
+        } else {
+          a.actorRoot.position.x += (dx / dist) * speed * dt;
+          a.actorRoot.position.z += (dz / dist) * speed * dt;
+          targetRotY = Math.atan2(dx, dz);
+        }
+      } else {
+        a.locomotion = a.locomotion === "walking_to_meeting" ? "meeting_seated" : "desk_seated";
+      }
+      a.walkPhase += dt * 9.5;
+      const sw = Math.sin(a.walkPhase);
+      lThighX = sw * 0.48;
+      lKneeX = Math.max(0, -sw) * 0.50;
+      rThighX = -sw * 0.48;
+      rKneeX = Math.max(0, sw) * 0.50;
+      lShX = -sw * 0.40; lElX = -0.35;
+      rShX = sw * 0.40; rElX = -0.35;
+    } else if (a.locomotion === "meeting_seated") {
+      targetRotY = a.meetRotY;
+      pelvisY = 0.48;
+      const isSpeaker = activeMeetingState && activeMeetingState.active_speaker === id && activeMeetingState.status === "discussing";
+      if (isSpeaker) {
+        upperRx = 0.05 + Math.sin(t * 3.5) * 0.025;
+        headRx = Math.sin(t * 4.5) * 0.06;
+        headRy = Math.sin(t * 1.8) * 0.20;
+        lShX = -0.65 + Math.sin(t * 4.2) * 0.14; lElX = -0.85 + Math.cos(t * 5.0) * 0.18;
+        rShX = -0.72 + Math.cos(t * 4.2) * 0.16; rElX = -0.82 + Math.sin(t * 5.0) * 0.20;
+        ringScale = 1.15 + Math.sin(t * 5) * 0.12;
+      } else {
+        upperRx = Math.sin(t * 1.2 + a.spec.x) * 0.02;
+        headRy = Math.sin(t * 0.9 + a.spec.z) * 0.22;
+        lShX = -0.25; lElX = -0.85; rShX = -0.25; rElX = -0.85;
+      }
     } else {
-      upperRx = Math.sin(t * 1.4) * 0.025;
-      headRy = Math.sin(t * 0.55 + a.spec.x) * 0.22;
-      lShX = -0.18; lElX = -0.75;
-      rShX = -0.18; rElX = -0.75;
-      a.sipTimer -= dt;
-      if (a.sipTimer <= 0) {
-        a.sipPhase += dt;
-        const p = Math.min(a.sipPhase / 2.6, 1);
-        const lift = Math.sin(p * Math.PI);
-        lShX = THREE.MathUtils.lerp(-0.18, -1.05, lift);
-        lShZ = THREE.MathUtils.lerp(0.08, -0.22, lift);
-        lElX = THREE.MathUtils.lerp(-0.75, -1.35, lift);
-        headRx = THREE.MathUtils.lerp(0, -0.14, lift);
-        tmpVec.set(THREE.MathUtils.lerp(a.mugHome.x, -0.04, lift), THREE.MathUtils.lerp(a.mugHome.y, 1.12, lift), THREE.MathUtils.lerp(a.mugHome.z, -0.32, lift));
-        targetMug = tmpVec;
-        if (p >= 1) { a.sipPhase = 0; a.sipTimer = 6 + Math.random() * 6; }
+      targetRotY = 0;
+      pelvisY = 0.48;
+      if (a.status === "working") {
+        upperRx = 0.08 + Math.sin(t * 2.2) * 0.015;
+        headRx = 0.12 + Math.sin(t * 5.2) * 0.035;
+        headRy = Math.sin(t * 1.4) * 0.12;
+        lShX = -0.62 + Math.sin(t * 13) * 0.09;
+        lElX = -0.82 + Math.cos(t * 15) * 0.18;
+        rShX = -0.62 + Math.cos(t * 13) * 0.09;
+        rElX = -0.82 + Math.sin(t * 15) * 0.18;
+        ringScale = 1.08 + Math.sin(t * 4) * 0.08;
+        if (nowMs - a.lastScrUpdate > 140) {
+          a.lastScrUpdate = nowMs;
+          drawMonitorScreen(a.scrCtx, "working", t, a.accentHex);
+          a.scrTex.needsUpdate = true;
+        }
+      } else if (a.status === "waiting-approval") {
+        upperRx = -0.04; headRx = -0.05; headRy = Math.sin(t * 2.0) * 0.10;
+        lShX = -0.22; lElX = -0.65;
+        rShX = -0.25; rShZ = -2.15 + Math.sin(t * 5.5) * 0.25; rElX = -0.45 + Math.cos(t * 5.5) * 0.28;
+        ringScale = 1.15 + Math.sin(t * 5.5) * 0.28;
+        ringOpacity = 0.55 + (Math.sin(t * 5.5) * 0.5 + 0.5) * 0.45;
+      } else {
+        upperRx = Math.sin(t * 1.4) * 0.025;
+        headRy = Math.sin(t * 0.55 + a.spec.x) * 0.22;
+        lShX = -0.18; lElX = -0.75;
+        rShX = -0.18; rElX = -0.75;
+        a.sipTimer -= dt;
+        if (a.sipTimer <= 0) {
+          a.sipPhase += dt;
+          const p = Math.min(a.sipPhase / 2.6, 1);
+          const lift = Math.sin(p * Math.PI);
+          lShX = THREE.MathUtils.lerp(-0.18, -1.05, lift);
+          lShZ = THREE.MathUtils.lerp(0.08, -0.22, lift);
+          lElX = THREE.MathUtils.lerp(-0.75, -1.35, lift);
+          headRx = THREE.MathUtils.lerp(0, -0.14, lift);
+          tmpVec.set(THREE.MathUtils.lerp(a.mugHome.x, -0.04, lift), THREE.MathUtils.lerp(a.mugHome.y, 1.12, lift), THREE.MathUtils.lerp(a.mugHome.z, -0.32, lift));
+          targetMug = tmpVec;
+          if (p >= 1) { a.sipPhase = 0; a.sipTimer = 6 + Math.random() * 6; }
+        }
       }
     }
+
+    let dYaw = targetRotY - a.actorRoot.rotation.y;
+    while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+    while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+    a.actorRoot.rotation.y += dYaw * (1 - Math.exp(-8 * dt));
+
+    a.pelvis.position.y = damp(a.pelvis.position.y, pelvisY, 10, dt);
+    a.leftLeg.thigh.rotation.x = damp(a.leftLeg.thigh.rotation.x, lThighX, 10, dt);
+    a.leftLeg.knee.rotation.x = damp(a.leftLeg.knee.rotation.x, lKneeX, 10, dt);
+    a.rightLeg.thigh.rotation.x = damp(a.rightLeg.thigh.rotation.x, rThighX, 10, dt);
+    a.rightLeg.knee.rotation.x = damp(a.rightLeg.knee.rotation.x, rKneeX, 10, dt);
+
+    a.labelSprite.position.y = a.pelvis.position.y + 1.40;
+    a.speechSprite.position.y = a.pelvis.position.y + 2.02;
+    a.statusRing.position.y = a.pelvis.position.y + 1.12;
+    a.statusDot.position.y = a.pelvis.position.y + 1.12;
 
     a.upper.rotation.x = damp(a.upper.rotation.x, upperRx, 8, dt);
     a.headPivot.rotation.x = damp(a.headPivot.rotation.x, headRx, 8, dt);

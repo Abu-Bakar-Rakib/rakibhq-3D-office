@@ -145,6 +145,8 @@ const PALETTE_ITEMS = [
   { label: "Select Coder", hint: "Agent", run: () => showAgentInfo("coder") },
   { label: "Select Writer", hint: "Agent", run: () => showAgentInfo("writer") },
   { label: "Run Chief Daily Briefing", hint: "Action", run: () => requestBriefing() },
+  { label: "Call All-Hands Meeting", hint: "Action", run: () => callMeetingQuick() },
+  { label: "End Active Meeting", hint: "Action", run: () => endMeetingUI() },
   { label: "Toggle Light / Dark Mode", hint: "Theme", run: () => toggleTheme() },
   { label: "Open Workspace Settings", hint: "Settings", run: () => openSettings() },
 ];
@@ -248,6 +250,13 @@ async function sendOrder() {
 
 async function requestBriefing() {
   if (await post("/api/briefing", {})) refresh();
+}
+async function callMeetingQuick() {
+  switchView("office");
+  if (await post("/api/meeting", {})) refresh();
+}
+async function endMeetingUI() {
+  if (await post("/api/meeting/end", {})) refresh();
 }
 async function decide(id, ok) {
   window.__editingTaskId = null;
@@ -507,6 +516,42 @@ function renderBoard(s) {
   boardEl.innerHTML = listHtml + detailHtml;
 }
 
+function renderMeeting(m) {
+  const panel = document.getElementById("meeting-panel");
+  if (!panel) return;
+  const active = !!(m && (m.status === "gathering" || m.status === "discussing" || m.status === "concluded"));
+  panel.classList.toggle("open", active);
+  if (!active) return;
+
+  const badge = document.getElementById("meeting-badge");
+  if (m.status === "gathering") {
+    badge.textContent = "Walking to table…";
+    badge.className = "st-tag waiting";
+  } else if (m.status === "discussing") {
+    const sp = AGENT_NAMES[m.active_speaker] || "Team";
+    badge.textContent = `Speaking: ${sp}`;
+    badge.className = "st-tag working";
+  } else {
+    badge.textContent = "Concluded";
+    badge.className = "st-tag done";
+  }
+
+  document.getElementById("meeting-topic").textContent = `Topic: ${m.topic}`;
+  const listEl = document.getElementById("meeting-transcript");
+  const turns = m.transcript || [];
+  listEl.innerHTML = turns.length ? turns.map((t, i) => {
+    const isLatest = i === turns.length - 1 && m.status === "discussing";
+    return `<div class="meeting-msg ${isLatest ? "active-speaker" : ""}">
+      <div class="meeting-msg-head">
+        <span class="who">${esc(t.name)}</span>
+        <span class="tid">${esc(fmtTime(t.created))}</span>
+      </div>
+      <div class="meeting-msg-text">${renderRichText(t.text)}</div>
+    </div>`;
+  }).join("") : '<div class="empty-state" style="padding:14px">Team is walking to the Meeting Room to start discussion…</div>';
+  listEl.scrollTop = listEl.scrollHeight;
+}
+
 async function refresh() {
   try {
     const s = await (await fetch("/api/state")).json();
@@ -531,8 +576,8 @@ async function refresh() {
 
     const workingCount = s.agents.filter(a => a.status === "working").length;
     document.getElementById("top-agents-pill").textContent = workingCount
-      ? `${workingCount} agent(s) working · Approval required before anything is sent`
-      : "4 agents ready · Approval required before anything is sent";
+      ? `${workingCount} agent(s) working`
+      : "4 agents ready";
     document.getElementById("nav-agents-badge").textContent = workingCount ? `${workingCount} active` : "4";
 
     let chimeNeeded = false;
@@ -550,6 +595,7 @@ async function refresh() {
     if (chimeNeeded) playChime();
 
     renderHudRoster(s.agents);
+    renderMeeting(s.meeting);
     renderTray(s);
     renderJobs(s);
     document.getElementById("board-total").textContent = String(s.tasks.length);

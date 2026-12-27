@@ -2,6 +2,7 @@
 import json
 import re
 import threading
+import time
 
 from . import db as store
 from . import gemini, jobs as job_feed, runtime
@@ -67,6 +68,21 @@ DELEGATION_INSTRUCTION = (
     "DELEGATIONS>>>\n"
     "Use only agent keys from ['job_hunter', 'coder', 'writer'] (at most 3 items)."
 )
+
+
+MEETING_RE = re.compile(
+    r"\b(?:call|start|hold|convene)\s+(?:a\s+|an\s+)?(?:team\s+|all[- ]hands\s+)?meeting\b|\bcall\s+meeting\b",
+    re.IGNORECASE,
+)
+
+
+def extract_meeting_topic(text):
+    """Return a meeting topic if text asks to call a meeting, else None."""
+    if not isinstance(text, str) or not MEETING_RE.search(text):
+        return None
+    m = re.search(r"(?:\babout\b|\bon\b|\bregarding\b|\bfor\b|:)\s*(.+)$", text.strip(), re.IGNORECASE)
+    topic = m.group(1).strip(" .!?") if m else ""
+    return topic or "Team Sync: Priorities, Job Pipeline & Next Actions"
 
 
 def route_order(text):
@@ -214,6 +230,130 @@ def execute_task(task_id, execute_children_async=True):
         store.log_activity(f"{agent['name']} hit an error: {e}")
 
 
+def run_meeting(meeting_id, task_id, delay_gather=True):
+    """Execute a multi-turn team discussion in the meeting room."""
+    meeting = store.get_meeting(meeting_id)
+    if not meeting:
+        return
+    api_key = store.load_config().get("gemini_api_key", "")
+    if not api_key:
+        no_key_msg = runtime.get("NO_KEY_MSG", runtime.NO_KEY_MSG)
+        store.set_task(task_id, status="waiting", output=no_key_msg)
+        store.update_meeting(meeting_id, status="ended", active_speaker="")
+        return
+
+    if delay_gather:
+        time.sleep(2.4)
+
+    store.set_task(task_id, status="working", output="")
+    store.update_meeting(meeting_id, status="discussing", active_speaker="chief")
+
+    profile = store.get_profile()
+    history = build_recent_context(task_id, limit=5)
+    jobs = store.list_jobs(limit=6)
+    job_ctx = ", ".join(f"{j['title']} @ {j['company']} ({j['status']})" for j in jobs) or "none saved yet"
+    gemini_fn = runtime.get("call_gemini", gemini.call_gemini)
+
+    turns = [
+        ("chief", "Open the meeting clearly: state the agenda and ask Job Hunter, Coder, and Writer for focused updates."),
+        ("job_hunter", "Share concrete job-hunt status, target roles/pipeline updates, and outreach priorities for this topic."),
+        ("coder", "Share technical/engineering priorities, key portfolio projects to highlight or build, and concrete technical next steps."),
+        ("writer", "Share concise messaging, LinkedIn/resume positioning, and communication deliverables for this plan."),
+        ("chief", "Synthesize everyone's input into a crisp, numbered Action Plan with clear owner assignments for Rakib to approve."),
+    ]
+
+    transcript = []
+    try:
+        for idx, (agent_key, instruction) in enumerate(turns):
+            cur_m = store.get_meeting(meeting_id)
+            if cur_m and cur_m["status"] == "ended":
+                store.set_task(task_id, status="rejected", output="Meeting ended by Boss before completion.")
+                return
+
+            store.update_meeting(meeting_id, active_speaker=agent_key)
+            ag = AGENTS[agent_key]
+            prior_text = "\n".join(f"{t['name']}: {t['text']}" for t in transcript) or "(Meeting just started)"
+            sys_prompt = (
+                f"{ag['role']}\n\n{profile}\n\n"
+                "MEETING MODE: You are sitting with the rest of Rakib's team in the Meeting Room. "
+                "Respond in a crisp, professional executive style (2-4 concise sentences, no filler). "
+                "Reference points raised by colleagues when relevant."
+            )
+            user_prompt = (
+                f"Meeting Topic: {meeting['topic']}\n"
+                f"Tracked Jobs: {job_ctx}\n"
+                f"{history}\n\n"
+                f"Discussion so far:\n{prior_text}\n\n"
+                f"Your turn ({ag['name']}): {instruction}"
+            )
+            reply = gemini_fn(api_key, sys_prompt, user_prompt).strip()
+            entry = {
+                "agent": agent_key,
+                "name": ag["name"],
+                "emoji": ag["emoji"],
+                "text": reply,
+                "created": store.now(),
+            }
+            transcript.append(entry)
+            store.update_meeting(meeting_id, transcript=transcript)
+            store.log_activity(f"{ag['name']} spoke in meeting (#{meeting_id})")
+
+        minutes = "\n\n".join(f"**{t['emoji']} {t['name']}:**\n{t['text']}" for t in transcript)
+        final_doc = f"# Meeting Minutes: {meeting['topic']}\n\n{minutes}"
+        summary = transcript[-1]["text"] if transcript else ""
+        store.update_meeting(meeting_id, status="concluded", active_speaker="", summary=summary)
+        store.set_task(task_id, status="waiting", output=final_doc)
+        store.log_activity(f"All-Hands Meeting #{meeting_id} concluded — Action Plan ready for Boss approval")
+    except Exception as e:
+        store.update_meeting(meeting_id, status="ended", active_speaker="")
+        store.set_task(task_id, status="error", output=f"Agent error: {e}")
+        store.log_activity(f"Meeting #{meeting_id} hit an error: {e}")
+
+
+def start_meeting(topic=None, execute_async=True, order_text=None):
+    """Convene all 4 agents in the meeting room for a live multi-turn discussion."""
+    clean_topic = (topic or "").strip() if isinstance(topic, str) else ""
+    if not clean_topic:
+        clean_topic = "Team Sync: Priorities, Job Pipeline & Next Actions"
+
+    task_text = (order_text or f"Call a meeting: {clean_topic}").strip()
+    conn = store.db()
+    cur = conn.execute(
+        "INSERT INTO tasks (text, agent, status, parent_id, meta, created, updated) VALUES (?, 'chief', 'todo', NULL, '', ?, ?)",
+        (task_text, store.now(), store.now()),
+    )
+    task_id = cur.lastrowid
+    conn.commit()
+    conn.close()
+
+    api_key = store.load_config().get("gemini_api_key", "")
+    if not api_key:
+        no_key_msg = runtime.get("NO_KEY_MSG", runtime.NO_KEY_MSG)
+        store.set_task(task_id, status="waiting", output=no_key_msg)
+        store.log_activity("Boss called a meeting (waiting for Gemini API key)")
+        return {"task": store.get_task(task_id), "meeting": None}
+
+    meeting = store.create_meeting(clean_topic)
+    store.update_meeting(meeting["id"], task_id=task_id)
+    store.log_activity(f"Boss called an All-Hands Meeting: {clean_topic[:80]}")
+
+    if execute_async:
+        threading.Thread(target=run_meeting, args=(meeting["id"], task_id, True), daemon=True).start()
+    else:
+        run_meeting(meeting["id"], task_id, delay_gather=False)
+    return {"task": store.get_task(task_id), "meeting": store.get_meeting(meeting["id"])}
+
+
+def end_meeting(meeting_id=None):
+    """End the active or latest meeting so agents walk back to their desks."""
+    target = store.get_meeting(meeting_id) if meeting_id else store.get_latest_meeting()
+    if not target or target["status"] == "ended":
+        return None
+    updated = store.update_meeting(target["id"], status="ended", active_speaker="")
+    store.log_activity(f"Boss ended Meeting #{target['id']} — team returning to desks")
+    return updated
+
+
 def create_order(text, agent=None, execute_async=True, delegate=False, parent_id=None):
     """Create a task order, route it, and dispatch execution."""
     if text is None:
@@ -223,6 +363,13 @@ def create_order(text, agent=None, execute_async=True, delegate=False, parent_id
     text = text.strip()
     if not text:
         raise ValueError("Order text is empty")
+
+    if parent_id is None:
+        meeting_topic = extract_meeting_topic(text)
+        if meeting_topic is not None:
+            res = start_meeting(meeting_topic, execute_async=execute_async, order_text=text)
+            return res["task"]
+
     if delegate and (not isinstance(agent, str) or agent not in AGENTS):
         agent = "chief"
     elif not isinstance(agent, str) or agent not in AGENTS:
@@ -347,6 +494,7 @@ def get_state():
         "tasks": tasks,
         "activity": activity,
         "jobs": store.list_jobs(limit=25),
+        "meeting": store.get_latest_meeting(),
         "profile": store.get_profile(),
         "has_key": bool(store.load_config().get("gemini_api_key")),
         "no_key_msg": no_key_msg,
