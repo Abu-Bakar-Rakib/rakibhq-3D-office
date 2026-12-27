@@ -273,22 +273,29 @@ function makeSpeechTexture(speakerName, text) {
 
 function makeLabelTexture(emoji, name, status) {
   const c = document.createElement("canvas");
-  c.width = 360; c.height = 84;
+  c.width = 460; c.height = 112;
   const ctx = c.getContext("2d");
-  ctx.clearRect(0, 0, 360, 84);
-  ctx.fillStyle = "rgba(9, 13, 22, 0.90)";
+  ctx.clearRect(0, 0, 460, 112);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
   ctx.beginPath();
-  ctx.roundRect(8, 8, 344, 68, 18);
+  ctx.roundRect(10, 10, 440, 92, 24);
   ctx.fill();
-  const borderCol = status === "working" ? "#22c55e" : status === "waiting-approval" ? "#facc15" : "#64748b";
-  ctx.strokeStyle = borderCol;
-  ctx.lineWidth = 4;
+  const dotCol = status === "working" ? "#22c55e" : status === "waiting-approval" ? "#facc15" : "#94a3b8";
+  ctx.strokeStyle = dotCol;
+  ctx.lineWidth = 5;
   ctx.stroke();
+
+  // Status dot drawn right inside nameplate for crisp Overview readability
+  ctx.fillStyle = dotCol;
+  ctx.beginPath();
+  ctx.arc(54, 56, 14, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.fillStyle = "#f8fafc";
-  ctx.font = "bold 26px system-ui, sans-serif";
-  ctx.textAlign = "center";
+  ctx.font = "bold 36px system-ui, sans-serif";
+  ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(`${emoji} ${name}`, 180, 44);
+  ctx.fillText(`${emoji} ${name}`, 84, 57);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -348,30 +355,25 @@ addBox(room, 0.05, 2.6, 15.4, matGlass, -11.0, 2.25, 0, false);
 addBox(room, 0.24, 4.2, 16.2, matWall, 11.0, 2.1, 0);
 addBox(room, 0.27, 0.14, 16.2, matTrim, 11.0, 0.07, 0);
 
-// City silhouettes
+// City silhouettes (set far back so nothing clips or looms against glass walls)
 const cityGroup = new THREE.Group();
 scene.add(cityGroup);
-const bldgMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
+const bldgMat = new THREE.MeshStandardMaterial({ color: 0x7c8ea3, roughness: 0.95 });
 const winDotMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
 const cityBuildings = [
-  [-14, -22, 3.6, 13, 3.4], [-7, -20, 3.2, 9.5, 3.0], [-1, -23, 4.0, 16, 3.8], [5.5, -21, 3.4, 11, 3.2], [11.5, -22.5, 3.8, 14, 3.4],
-  [-21, -14, 3.4, 12, 3.4], [-22, -6.5, 3.8, 15, 3.6], [-20.5, 1.0, 3.2, 9.5, 3.2], [-22, 7.0, 3.6, 13.5, 3.4],
+  [-15, -28, 3.6, 13, 3.4], [-7, -26, 3.2, 9.5, 3.0], [-1, -29, 4.0, 16, 3.8],
+  [5.5, -27, 3.4, 11, 3.2], [11.5, -29, 3.8, 14, 3.4],
+  [-27, -15, 3.4, 12, 3.4], [-28, -6.5, 3.8, 15, 3.6], [-26, 2.0, 3.2, 9.5, 3.2], [-27, 9.0, 3.6, 13.5, 3.4],
 ];
 cityBuildings.forEach(([bx, bz, w, h, d], idx) => {
   addBox(cityGroup, w, h, d, bldgMat, bx, h / 2 - 1, bz, false);
   for (let row = 0; row < 4; row++) {
     if ((idx + row) % 2 === 0) {
       const wg = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.3, 0.1), winDotMat);
-      wg.position.set(bx + (bx < -17 ? w / 2 + 0.02 : 0), 2 + row * 1.8, bz + (bz < -17 ? d / 2 + 0.02 : 0));
+      wg.position.set(bx + (bx < -22 ? w / 2 + 0.02 : 0), 2 + row * 1.8, bz + (bz < -22 ? d / 2 + 0.02 : 0));
       cityGroup.add(wg);
     }
   }
-});
-
-const lightPanelMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
-[[-7.2, -4.5], [2.6, -3.2], [-6.8, 4.3], [6.6, 4.4]].forEach(([lx, lz]) => {
-  addBox(room, 2.4, 0.06, 0.7, matTrim, lx, 4.1, lz, false);
-  addBox(room, 2.2, 0.03, 0.54, lightPanelMat, lx, 4.06, lz, false);
 });
 
 function buildChair(parent, x, z, rotY, colorHex = 0x1e293b, tall = false) {
@@ -405,16 +407,17 @@ function buildSofa(parent, x, z, rotY, width = 2.2, col = 0x334155) {
 // --- Boss Cabin + Seated Boss Avatar ---
 const bossGroup = new THREE.Group();
 room.add(bossGroup);
-addBox(bossGroup, 4.8, 2.6, 0.06, matGlass, -8.3, 1.3, -1.5, false);
-addBox(bossGroup, 4.9, 0.08, 0.12, matTrim, -8.3, 2.64, -1.5);
-addBox(bossGroup, 0.08, 2.65, 0.1, matTrim, -5.9, 1.32, -1.5);
-addBox(bossGroup, 0.06, 2.6, 6.4, matGlass, -3.8, 1.3, -4.7, false);
-addBox(bossGroup, 0.12, 0.08, 6.5, matTrim, -3.8, 2.64, -4.7);
+// Clean recessed partitions stopping cleanly inside perimeter walls
+addBox(bossGroup, 4.6, 2.35, 0.05, matGlass, -8.35, 1.175, -1.5, false);
+addBox(bossGroup, 4.62, 0.04, 0.07, matTrim, -8.35, 2.37, -1.5);
+addBox(bossGroup, 0.06, 2.38, 0.08, matTrim, -6.04, 1.19, -1.5);
+addBox(bossGroup, 0.05, 2.35, 6.2, matGlass, -3.8, 1.175, -4.65, false);
+addBox(bossGroup, 0.07, 0.04, 6.22, matTrim, -3.8, 2.37, -4.65);
 const signMesh = new THREE.Mesh(
   new THREE.BoxGeometry(2.3, 0.5, 0.08),
   new THREE.MeshStandardMaterial({ map: makePlaqueTexture("👑 Rakib — Boss"), roughness: 0.4 })
 );
-signMesh.position.set(-8.1, 2.35, -1.43);
+signMesh.position.set(-8.1, 2.08, -1.43);
 bossGroup.add(signMesh);
 
 addBox(bossGroup, 2.3, 0.07, 0.95, matBossWood, -7.2, 0.74, -4.5);
@@ -591,8 +594,7 @@ const AGENT_SPECS = [
   },
 ];
 
-addBox(room, 0.05, 0.46, 5.2, matGlass, 2.6, 0.98, -3.2, false);
-addBox(room, 6.4, 0.46, 0.05, matGlass, 2.6, 0.98, -3.2, false);
+// (Translucent mid-air glass dividers removed to keep agent rug view clean)
 
 const agentActors = {};
 const clickableMeshes = [];
@@ -812,10 +814,11 @@ function buildAgentStation(spec) {
   const rightArm = buildArm(1);
 
   const labelTex = makeLabelTexture(spec.emoji, spec.name, "idle");
-  const labelMat = new THREE.SpriteMaterial({ map: labelTex, transparent: true });
+  const labelMat = new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false });
   const labelSprite = new THREE.Sprite(labelMat);
-  labelSprite.position.set(0, 1.88, 0);
-  labelSprite.scale.set(1.55, 0.36, 1);
+  labelSprite.position.set(0, 2.02, 0);
+  labelSprite.scale.set(2.35, 0.58, 1);
+  labelSprite.renderOrder = 10;
   actorRoot.add(labelSprite);
 
   const speechSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeSpeechTexture(spec.name, ""), transparent: true }));
@@ -842,10 +845,10 @@ function buildAgentStation(spec) {
     leftLeg, rightLeg, leftArm, rightArm,
     mugGroup, mugHome, scrCtx, scrTex, accentHex,
     lastScrUpdate: 0, labelSprite, speechSprite, lastSpeechKey: "",
-    ringMat, dotMat, statusRing,
+    ringMat, dotMat, statusRing, statusDot,
     deskSeatPos, meetSeatPos, meetRotY: mc.rotY,
     locomotion: "desk_seated", standTimer: 0, waypoints: [], wpIdx: 0, walkPhase: 0,
-    status: "idle", sipTimer: 2 + Math.random() * 4, sipPhase: 0,
+    status: "idle", chatTyping: false, waveTimer: 0, sipTimer: 2 + Math.random() * 4, sipPhase: 0,
   };
 }
 
@@ -871,6 +874,22 @@ window.spawnOfficeBeam = function(fromId, toId, colorHex) {
 };
 
 window.triggerBossNod = function() { bossNodTimer = 1.2; };
+window.triggerAgentWave = function(agentId) {
+  const actor = agentActors[agentId];
+  if (actor) actor.waveTimer = 1.6;
+};
+window.setAgentTyping3D = function(agentId, isTyping) {
+  const actor = agentActors[agentId];
+  if (!actor) return;
+  actor.chatTyping = !!isTyping;
+  const eff = actor.chatTyping ? "working" : actor.status;
+  const col = eff === "working" ? 0x22c55e : eff === "waiting-approval" ? 0xfacc15 : 0x94a3b8;
+  actor.ringMat.color.setHex(col);
+  actor.dotMat.color.setHex(col);
+  actor.labelSprite.material.map.dispose();
+  actor.labelSprite.material.map = makeLabelTexture(actor.spec.emoji, actor.spec.name, eff);
+  actor.labelSprite.material.needsUpdate = true;
+};
 
 // --- Day / Night Theme Sync ---
 window.setOfficeTheme = function(isDark) {
@@ -977,8 +996,10 @@ renderer.domElement.addEventListener("pointerup", e => {
   pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
   const hits = raycaster.intersectObjects(clickableMeshes, false);
-  if (hits.length > 0 && hits[0].object.userData.agentId && window.showAgentInfo) {
-    window.showAgentInfo(hits[0].object.userData.agentId);
+  if (hits.length > 0 && hits[0].object.userData.agentId) {
+    const aid = hits[0].object.userData.agentId;
+    if (window.openAgentDM) window.openAgentDM(aid);
+    else if (window.showAgentInfo) window.showAgentInfo(aid);
   }
 });
 
@@ -1111,7 +1132,12 @@ function animate(nowMs) {
     } else {
       targetRotY = 0;
       pelvisY = 0.48;
-      if (a.status === "working") {
+      if (a.waveTimer > 0) {
+        a.waveTimer = Math.max(0, a.waveTimer - dt);
+        upperRx = -0.02; headRx = -0.04;
+        lShX = -0.22; lElX = -0.65;
+        rShX = -0.25; rShZ = -2.15 + Math.sin(t * 9.0) * 0.30; rElX = -0.45 + Math.cos(t * 9.0) * 0.25;
+      } else if (a.status === "working" || a.chatTyping) {
         upperRx = 0.08 + Math.sin(t * 2.2) * 0.015;
         headRx = 0.12 + Math.sin(t * 5.2) * 0.035;
         headRy = Math.sin(t * 1.4) * 0.12;
@@ -1163,8 +1189,8 @@ function animate(nowMs) {
     a.rightLeg.thigh.rotation.x = damp(a.rightLeg.thigh.rotation.x, rThighX, 10, dt);
     a.rightLeg.knee.rotation.x = damp(a.rightLeg.knee.rotation.x, rKneeX, 10, dt);
 
-    a.labelSprite.position.y = a.pelvis.position.y + 1.40;
-    a.speechSprite.position.y = a.pelvis.position.y + 2.02;
+    a.labelSprite.position.y = a.pelvis.position.y + 1.54;
+    a.speechSprite.position.y = a.pelvis.position.y + 2.22;
     a.statusRing.position.y = a.pelvis.position.y + 1.12;
     a.statusDot.position.y = a.pelvis.position.y + 1.12;
 
@@ -1193,11 +1219,16 @@ document.addEventListener("visibilitychange", () => {
   else startRender();
 });
 
-window.addEventListener("resize", () => {
+function handleResize() {
   if (!container.clientWidth || !container.clientHeight) return;
   camera.aspect = container.clientWidth / container.clientHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(container.clientWidth, container.clientHeight);
-});
+}
+window.addEventListener("resize", handleResize);
+if (typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(handleResize).observe(container);
+}
+handleResize();
 
 startRender();

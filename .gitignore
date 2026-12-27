@@ -1,3 +1,5 @@
 config.json
 data/
+workspace/
 __pycache__/
+.env

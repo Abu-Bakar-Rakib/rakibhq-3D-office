@@ -4,9 +4,11 @@ import os
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DB_PATH = os.path.join(BASE, "data", "office.db")
 DEFAULT_CONFIG_PATH = os.path.join(BASE, "config.json")
+DEFAULT_WORKSPACE_DIR = os.path.join(BASE, "workspace")
 FRONTEND_DIR = os.path.join(BASE, "frontend")
 GEMINI_MODEL = "gemini-2.5-flash"
 NO_KEY_MSG = "Add Gemini API key in Settings to let agents work."
+MAX_AGENT_TURNS = 3
 
 DEFAULT_RAKIB_CONTEXT = (
     "You work for Abu Bakar Rakib, CSE graduate from IUBAT, Dhaka, Junior AI/ML Intern "

@@ -7,10 +7,11 @@ import tempfile
 
 import app
 
-# Isolate eval DB/config in a temp dir - never touches real office data.
+# Isolate eval DB/config/workspace in a temp dir - never touches real office data.
 _tmp = tempfile.mkdtemp(prefix="rakibhq-eval-")
 app.DB_PATH = os.path.join(_tmp, "office.db")
 app.CONFIG_PATH = os.path.join(_tmp, "config.json")
+app.WORKSPACE_DIR = os.path.join(_tmp, "workspace")
 app.init_db()
 
 passed = failed = 0
@@ -255,6 +256,168 @@ check("agents state has 4 agents with roles", len(agents_state) == 4 and all(a.g
 
 # 12. Activity log written
 check("activity log has entries", len(app.get_state()["activity"]) >= 5)
+
+# 13. Phase 1-3: Chat, Memory, Mention Routing, Turn Cap, Tools, Approval Gate, PIN, Workspace, Backup
+check("mention routing single", app.extract_mentions("Hey @Coder fix this") == ["coder"])
+check("mention routing multi", app.extract_mentions("@JobHunter and @Writer check this") == ["job_hunter", "writer"])
+check("mention routing aliases", app.extract_mentions("@job_hunter @chief") == ["job_hunter", "chief"])
+
+# Clear key briefly to verify honest no-key chat reply via SSE
+app.update_config({"gemini_api_key": ""})
+events_nokey = []
+res_nk = app.handle_chat_message("general", "hi team", emit=lambda e, d: events_nokey.append((e, d)))
+check("chat no-key returns honest NO_KEY_MSG", res_nk["replies"][0]["text"] == app.NO_KEY_MSG)
+check("chat no-key emits message_done", any(e == "message_done" for e, _ in events_nokey))
+
+# Restore mocked key & test chat save/load, unread, memory context (last 20 msgs + task)
+app.save_settings("test-key-123")
+for i in range(25):
+    app._db.add_message("dm:coder", "boss", "Boss", "boss", f"history line {i}")
+sys_p, mem_ctx = app.build_chat_memory("dm:coder", "coder", limit=20)
+check("memory keeps last 20 messages", "history line 24" in mem_ctx and "history line 5" in mem_ctx and "history line 4\n" not in mem_ctx)
+check("memory includes profile", "Custom Rakib profile context" in sys_p)
+
+# Unread counts + mark read
+app._db.add_message("dm:writer", "writer", "Writer", "agent", "Draft ready for review")
+check("unread counts detects agent msg", app.get_unread_counts().get("dm:writer", 0) >= 1)
+app.mark_channel_read("dm:writer")
+check("mark_channel_read clears unread", app.get_unread_counts().get("dm:writer", 0) == 0)
+
+# Turn cap: infinite agent-to-agent handoffs must stop strictly at MAX_AGENT_TURNS (3)
+handoff_calls = []
+def _loop_handoff(key, sys_prompt, user_prompt):
+    if "CURRENT MESSAGE TO RESPOND TO:" not in user_prompt:
+        return "BG task ok"
+    handoff_calls.append(1)
+    target = "coder" if len(handoff_calls) % 2 == 1 else "writer"
+    return f'Passing along.\n<<<HANDOFF {{"agent":"{target}","message":"next turn"}} HANDOFF>>>'
+
+app.call_gemini = _loop_handoff
+res_cap = app.handle_chat_message("general", "start ping pong")
+check("agent handoff capped at MAX_AGENT_TURNS (3)", res_cap["turns"] == app.MAX_AGENT_TURNS and len(res_cap["replies"]) == app.MAX_AGENT_TURNS and len(handoff_calls) == app.MAX_AGENT_TURNS)
+
+# Coder workspace file write & path traversal guard
+traversal_blocked = False
+try:
+    app.safe_workspace_path("../outside.txt")
+except ValueError:
+    traversal_blocked = True
+check("workspace path traversal blocked", traversal_blocked)
+
+app.call_gemini = lambda k, s, u: 'Here is the script:\n<<<FILE path="demo/hello.py">>>\nprint("ok")\n<<<ENDFILE>>>'
+res_code = app.handle_chat_message("dm:coder", "create hello.py")
+ws_saved = os.path.join(app.WORKSPACE_DIR, "demo", "hello.py")
+check("coder saves real file to workspace/", os.path.isfile(ws_saved) and "Saved to workspace" in res_code["replies"][0]["text"])
+
+# Safe Python snippet runner + timeout
+py_ok = app.run_python_snippet("print(2 + 3)", timeout=3)
+check("python snippet runs cleanly", py_ok["ok"] and py_ok["stdout"].strip() == "5")
+py_to = app.run_python_snippet("import time; time.sleep(5)", timeout=1)
+check("python snippet enforces timeout", py_to["timed_out"] is True and py_to["ok"] is False)
+
+# Applied jobs duplicate check + Job Hunter email approval gate (no auto-send!)
+app.add_applied_job("DhakaAI", "ML Engineer", notes="applied last week")
+check("duplicate check finds applied job", len(app.check_duplicate_applied("DhakaAI", "ML")) == 1)
+
+app.call_gemini = lambda k, s, u: (
+    'Drafted mail.\n<<<EMAIL\n'
+    '{"to":"hr@dhakaai.example","company":"DhakaAI","role":"ML Engineer","url":"https://example.com/j1","subject":"Application","body":"Hello"}\n'
+    'EMAIL>>>'
+)
+res_jh = app.handle_chat_message("dm:job_hunter", "draft mail for DhakaAI ML Engineer")
+check("job_hunter warns duplicate", "Duplicate warning" in res_jh["replies"][0]["text"])
+pending_em = [a for a in app.list_approvals() if a["action_type"] == "send_email" and a["status"] == "pending"]
+check("email queued in approval tray, not sent", len(pending_em) == 1)
+em_exec = app._decide_approval(pending_em[0]["id"], "approve")
+check("email approval without Gmail creds is honest approved_manual", em_exec["status"] == "approved_manual" and "NOT sent" in em_exec["result"])
+
+# Writer doc approval gate: file not created until approved
+app.call_gemini = lambda k, s, u: '<<<DOC filename="intro.md">>>\n# Intro Post\nHello world\n<<<ENDDOC>>>'
+app.handle_chat_message("dm:writer", "write an intro doc")
+writer_doc_path = os.path.join(app.WORKSPACE_DIR, "content", "intro.md")
+check("writer doc NOT written before approval", not os.path.exists(writer_doc_path))
+pending_doc = [a for a in app.list_approvals() if a["action_type"] == "save_writer_doc" and a["status"] == "pending"]
+check("writer doc queued in approvals", len(pending_doc) == 1)
+doc_exec = app._decide_approval(pending_doc[0]["id"], "approve")
+check("writer doc saved after approval", doc_exec["status"] == "executed" and os.path.isfile(writer_doc_path))
+
+# Task thread revision updates task.output in place
+rev_task = app.create_order("Write a short bio", agent="writer", execute_async=False)
+app.call_gemini = lambda k, s, u: "REVISED BIO TEXT"
+app.handle_chat_message(f"task:{rev_task['id']}", "Please revise and shorten this")
+check("task thread revision updates task output", app.get_task(rev_task["id"])["output"] == "REVISED BIO TEXT")
+
+# File upload validation & memory injection
+att = app.process_upload("general", "notes.txt", b"Secret project spec: OmegaRAG", "text/plain")
+_, att_ctx = app.build_chat_memory("general", "coder", attachment_ids=[att["id"]])
+check("attachment text injected into memory", "OmegaRAG" in att_ctx)
+bad_ext = False
+try:
+    app.process_upload("general", "virus.exe", b"MZ", "")
+except ValueError:
+    bad_ext = True
+check("disallowed upload ext rejected", bad_ext)
+
+# Make task from message + export channel markdown
+mk_t = app.make_task_from_message(res_code["replies"][0]["id"])
+check("make_task_from_message creates task", mk_t is not None and mk_t["id"] > 0)
+md_exp = app.export_channel_markdown("dm:coder")
+check("export_channel_markdown includes messages", "RakibHQ Chat Export" in md_exp and "hello.py" in md_exp)
+
+# Config preservation: saving Gemini key MUST NOT wipe pin_hash or Gmail creds
+app.set_network_settings(bind_mode="localhost", pin="4321")
+app.save_gmail_settings(client_id="cid", client_secret="csec", refresh_token="rtok", sender_email="test@example.com")
+app.save_settings("new-gemini-key-999")
+cfg_after = app.load_config()
+check("save_settings preserves pin_hash & gmail creds", bool(cfg_after.get("pin_hash")) and cfg_after.get("gmail_client_id") == "cid")
+
+# Backup zip export & restore
+bak_bytes = app.build_backup_zip_bytes()
+check("backup zip contains db and workspace without config", len(bak_bytes) > 200)
+import zipfile as _zf, io as _io
+with _zf.ZipFile(_io.BytesIO(bak_bytes), "r") as z:
+    znames = z.namelist()
+    check("backup excludes config.json secrets", "data/office.db" in znames and not any("config.json" in n for n in znames))
+
+# HTTP PIN gate + SSE chat + workspace + backup endpoints
+srv2 = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+port2 = srv2.server_address[1]
+threading.Thread(target=srv2.serve_forever, daemon=True).start()
+
+def req2(method, path, body=None, headers=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port2, timeout=5)
+    hdrs = dict(headers or {})
+    if body is not None and "Content-Type" not in hdrs:
+        hdrs["Content-Type"] = "application/json"
+    raw = json.dumps(body) if isinstance(body, (dict, list)) else body
+    conn.request(method, path, body=raw, headers=hdrs)
+    resp = conn.getresponse()
+    data = resp.read()
+    res_hdrs = dict(resp.getheaders())
+    conn.close()
+    return resp.status, data, res_hdrs
+
+st, _, _ = req2("GET", "/api/state")
+check("PIN gate blocks /api/state -> 401", st == 401)
+st, _, _ = req2("GET", "/health")
+check("PIN gate exempts /health -> 200", st == 200)
+st, _, _ = req2("POST", "/api/auth/pin", {"pin": "0000"})
+check("wrong PIN rejected -> 401", st == 401)
+st, _, hdrs = req2("POST", "/api/auth/pin", {"pin": "4321"})
+check("correct PIN returns 200 & cookie", st == 200 and "rakibhq_auth=" in hdrs.get("Set-Cookie", ""))
+cookie_val = hdrs.get("Set-Cookie", "").split(";", 1)[0]
+st, _, _ = req2("GET", "/api/state", headers={"Cookie": cookie_val})
+check("cookie unlocks /api/state -> 200", st == 200)
+st, _, _ = req2("GET", "/api/state", headers={"X-RakibHQ-Pin": "4321"})
+check("X-RakibHQ-Pin header unlocks /api/state -> 200", st == 200)
+st, sse_body, sse_hdrs = req2("POST", "/api/chat/send", {"channel": "general", "text": "hello via sse"}, headers={"Cookie": cookie_val})
+check("POST /api/chat/send streams SSE", st == 200 and "text/event-stream" in sse_hdrs.get("Content-Type", "") and b"event: message_done" in sse_body)
+st, ws_b, _ = req2("GET", "/api/workspace/zip", headers={"Cookie": cookie_val})
+check("GET /api/workspace/zip returns zip", st == 200 and ws_b.startswith(b"PK"))
+st, _, _ = req2("POST", "/api/schedules", {"id": "daily_briefing", "time_hhmm": "08:30", "enabled": True}, headers={"Cookie": cookie_val})
+check("POST /api/schedules updates schedule", st == 200)
+srv2.shutdown()
+srv2.server_close()
 
 print(f"\n{passed}/{passed + failed} passed")
 raise SystemExit(1 if failed else 0)

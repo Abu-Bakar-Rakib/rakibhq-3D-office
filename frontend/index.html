@@ -16,7 +16,7 @@
 </head>
 <body>
 
-<div class="app">
+<div class="app" id="app-shell">
   <!-- Left Navigation Sidebar -->
   <aside class="sidebar">
     <div class="brand">
@@ -67,6 +67,14 @@
         <span class="count-pill" id="nav-jobs-badge">0</span>
       </button>
 
+      <button type="button" class="nav-item" id="nav-workspace" onclick="switchView('workspace')">
+        <span class="nav-item-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          Files &amp; Code
+        </span>
+        <span class="count-pill" id="nav-ws-badge">0</span>
+      </button>
+
       <button type="button" class="nav-item" id="nav-activity" onclick="switchView('activity')">
         <span class="nav-item-left">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
@@ -76,18 +84,18 @@
       </button>
     </nav>
 
-    <div class="side-section-label">Team</div>
+    <div class="side-section-label">Team Chat (DM)</div>
     <div class="side-team" id="side-team"></div>
 
     <div class="sidebar-foot">
-      <div class="sidebar-status warn" id="top-key-pill" onclick="openSettings()">
+      <div class="sidebar-status warn" id="top-key-pill" onclick="openSettings('api')">
         <span>Gemini Key</span>
         <span id="keystatus-side">Checking…</span>
       </div>
       <div class="sidebar-actions">
         <button type="button" class="btn-ghost" id="theme-btn" onclick="toggleTheme()">Dark</button>
         <button type="button" class="btn-ghost" id="sound-btn" onclick="toggleSound()">Mute</button>
-        <button type="button" class="btn-ghost" onclick="openSettings()">Settings</button>
+        <button type="button" class="btn-ghost" onclick="openSettings('api')">Settings</button>
       </div>
     </div>
   </aside>
@@ -105,14 +113,17 @@
       </div>
       <div class="header-right">
         <button type="button" class="cmd-trigger" onclick="openPalette()">
-          <span>Search commands…</span>
+          <span>Search…</span>
           <kbd>Ctrl+K</kbd>
         </button>
-        <button type="button" class="btn-ghost" onclick="requestBriefing()">Daily Briefing</button>
+        <button type="button" class="btn-ghost" onclick="requestBriefing()">Briefing</button>
+        <button type="button" class="btn-ghost chat-toggle-btn" id="chat-toggle-btn" onclick="toggleChatPanel()">
+          Chat <span class="count-pill warn" id="chat-unread-total" style="display:none">0</span>
+        </button>
       </div>
     </header>
 
-    <div id="nokey" class="banner-warn" onclick="openSettings()"></div>
+    <div id="nokey" class="banner-warn" onclick="openSettings('api')"></div>
     <div id="errmsg" class="banner-err"></div>
 
     <div class="workspace">
@@ -145,15 +156,18 @@
               <div class="agent-card-meta" id="ac-meta"></div>
               <div class="agent-card-role" id="ac-role"></div>
               <div class="agent-card-task" id="ac-task"></div>
+              <div style="margin-top:8px;display:flex;gap:6px">
+                <button type="button" class="btn-primary" style="padding:4px 10px;font-size:11.5px" onclick="if(window.__selectedAgentId) openAgentDM(window.__selectedAgentId)">Open DM Chat</button>
+              </div>
             </div>
 
             <div class="hud-roster" id="hud-roster"></div>
-            <div class="hint-bar">Drag to orbit · Scroll to zoom · Click agent to assign</div>
+            <div class="hint-bar">Drag to orbit · Scroll to zoom · Click agent to open DM</div>
 
             <div id="office3d-fallback">
               <div>
                 <strong>3D Office unavailable (Three.js CDN could not load offline or is blocked).</strong><br>
-                <span class="small">All workspace views (Boss Order, Approvals, Tasks, Job Pipeline, Activity) remain active.</span>
+                <span class="small">All workspace views (Chat, Boss Order, Approvals, Tasks, Job Pipeline, Files) remain active.</span>
               </div>
             </div>
           </div>
@@ -217,7 +231,7 @@
           <div class="panel-head">
             <div>
               <h2 class="panel-title">Approval Queue</h2>
-              <div class="panel-sub">Review, edit, and approve agent drafts before copying or opening mail.</div>
+              <div class="panel-sub">Review, edit, and approve external actions (emails, docs, posts) and task drafts. Nothing executes without Approve.</div>
             </div>
           </div>
           <div class="scroll-body" id="tray-full"></div>
@@ -241,41 +255,112 @@
         </div>
       </section>
 
-      <!-- View 4: Job Pipeline Table -->
+      <!-- View 4: Job Pipeline + Applied Tracker + Deadlines -->
       <section class="view" id="view-jobs">
-        <div class="panel panel-fill">
-          <div class="panel-head">
-            <div>
-              <h2 class="panel-title">Live Job Pipeline</h2>
-              <div class="panel-sub">Verified listings fetched by Job Hunter from Remotive, RemoteOK, Arbeitnow, Jobicy, and Himalayas.</div>
+        <div class="scroll-body" style="display:flex;flex-direction:column;gap:14px">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Live Job Pipeline</h2>
+                <div class="panel-sub">Verified listings fetched from Remotive, RemoteOK, Arbeitnow, Jobicy, and Himalayas.</div>
+              </div>
+              <button type="button" class="btn-primary" onclick="openChatChannel('dm:job_hunter'); document.getElementById('chat-input').value='find AI/ML jobs in BD and remote'; document.getElementById('chat-input').focus();">Ask Job Hunter</button>
             </div>
-            <button type="button" class="btn-primary" onclick="useTemplate('Find remote AI/ML or Python jobs and draft an application mail','job_hunter'); switchView('office');">Run Job Scan</button>
+            <div class="table-wrap" style="max-height:300px">
+              <table class="table">
+                <thead>
+                  <tr><th>Role</th><th>Company</th><th>Location</th><th>Source</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody id="jobs-tbody"></tbody>
+              </table>
+            </div>
           </div>
-          <div class="table-wrap">
-            <table class="table">
-              <thead>
-                <tr>
-                  <th>Role</th>
-                  <th>Company</th>
-                  <th>Location</th>
-                  <th>Source</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="jobs-tbody"></tbody>
-            </table>
+
+          <div class="two-col-panels">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2 class="panel-title">Applied Jobs (Duplicate Check)</h2>
+                  <div class="panel-sub">Job Hunter checks this table before drafting a mail to avoid duplicates.</div>
+                </div>
+              </div>
+              <div class="inline-form">
+                <input type="text" id="app-company" placeholder="Company">
+                <input type="text" id="app-role" placeholder="Role title">
+                <input type="text" id="app-notes" placeholder="Notes (optional)">
+                <button type="button" class="btn-primary" onclick="addAppliedJobUI()">Add</button>
+              </div>
+              <div class="table-wrap" style="max-height:260px;margin-top:8px">
+                <table class="table">
+                  <thead><tr><th>Company</th><th>Role</th><th>Date</th><th>Status</th><th></th></tr></thead>
+                  <tbody id="applied-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2 class="panel-title">Deadlines</h2>
+                  <div class="panel-sub">Included automatically in Chief of Staff's Morning Briefing.</div>
+                </div>
+              </div>
+              <div class="inline-form">
+                <input type="text" id="dl-title" placeholder="Deadline / follow-up">
+                <input type="date" id="dl-date">
+                <button type="button" class="btn-primary" onclick="addDeadlineUI()">Add</button>
+              </div>
+              <div id="deadlines-list" style="margin-top:8px;display:flex;flex-direction:column;gap:6px"></div>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- View 5: Activity Log -->
+      <!-- View 5: Workspace Files & Python Runner -->
+      <section class="view" id="view-workspace">
+        <div class="panel panel-fill">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Workspace Files &amp; Code Runner</h2>
+              <div class="panel-sub">Real files saved by Coder and approved Writer drafts inside <code>workspace/</code>.</div>
+            </div>
+            <div style="display:flex;gap:8px">
+              <a class="btn-primary" style="text-decoration:none" href="/api/workspace/zip">Download .zip</a>
+              <button type="button" class="btn-ghost" onclick="refreshWorkspaceTree()">Refresh</button>
+            </div>
+          </div>
+          <div class="explorer" style="margin-bottom:12px">
+            <div class="task-list" id="ws-tree"></div>
+            <div class="task-detail">
+              <div class="task-detail-head">
+                <strong id="ws-viewer-title">Select a file to preview</strong>
+                <button type="button" class="btn-ghost" id="ws-copy-btn" onclick="copyWorkspaceFile()" style="display:none">Copy</button>
+              </div>
+              <pre class="md-code" id="ws-viewer-body" style="flex:1;min-height:140px;margin:0;white-space:pre-wrap">No file selected.</pre>
+            </div>
+          </div>
+          <div class="panel" style="background:var(--surface-2)">
+            <div class="panel-head">
+              <span class="panel-title">Safe Python Snippet Runner</span>
+              <span class="small">Runs locally with <code>python -I</code>, 5s timeout (not a VM sandbox).</span>
+            </div>
+            <textarea id="py-snippet" style="width:100%;min-height:92px;font-family:ui-monospace,monospace" placeholder="print('Hello from RakibHQ!')"></textarea>
+            <div class="order-row" style="margin-top:8px">
+              <button type="button" class="btn-primary" onclick="runSnippetUI()">Run Snippet</button>
+              <span class="small" id="py-note"></span>
+            </div>
+            <pre class="md-code" id="py-output" style="display:none;margin-top:8px;max-height:180px;overflow:auto"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 6: Activity Log -->
       <section class="view" id="view-activity">
         <div class="panel panel-fill">
           <div class="panel-head">
             <div>
               <h2 class="panel-title">Activity Log</h2>
-              <div class="panel-sub">Chronological audit trail of orders, completions, edits, and approvals.</div>
+              <div class="panel-sub">Chronological audit trail of chats, orders, tools, edits, and approvals.</div>
             </div>
           </div>
           <div class="scroll-body" id="feed"></div>
@@ -283,11 +368,46 @@
       </section>
     </div>
   </div>
+
+  <!-- Collapsible Right-Side Slack/WhatsApp Chat Panel -->
+  <aside class="chat-panel" id="chat-panel">
+    <div class="chat-head">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0">
+        <strong id="chat-title">#general</strong>
+        <span class="small" id="chat-subtitle">All 4 agents</span>
+      </div>
+      <div class="chat-head-actions">
+        <button type="button" class="icon-btn" onclick="toggleChatSearch()" title="Search history">🔍</button>
+        <a class="icon-btn" id="chat-export-link" href="/api/chat/export?channel=general" title="Export channel as .md">⬇</a>
+        <button type="button" class="icon-btn" onclick="clearChannelUI()" title="Clear channel history">🗑</button>
+        <button type="button" class="icon-btn" onclick="toggleChatPanel()" title="Collapse chat">✕</button>
+      </div>
+    </div>
+
+    <div class="chat-channels" id="chat-channels"></div>
+
+    <div class="chat-search-bar" id="chat-search-bar" style="display:none">
+      <input type="text" id="chat-search-input" placeholder="Search messages…" oninput="debouncedChatSearch(this.value)">
+      <div id="chat-search-results"></div>
+    </div>
+
+    <div class="chat-messages" id="chat-messages"></div>
+    <button type="button" class="chat-new-pill" id="chat-new-pill" onclick="scrollChatBottom(true)">New message ↓</button>
+    <div class="chat-typing" id="chat-typing"></div>
+
+    <div class="chat-attachments" id="chat-attachments"></div>
+    <div class="chat-composer">
+      <input type="file" id="chat-file-input" style="display:none" accept=".txt,.md,.py,.json,.csv,.pdf" onchange="handleFilePick(event)">
+      <button type="button" class="btn-ghost chat-attach-btn" onclick="document.getElementById('chat-file-input').click()" title="Attach .txt/.md/.py/.json/.csv/.pdf">📎</button>
+      <textarea id="chat-input" rows="1" placeholder="Message #general (@Coder, @JobHunter, @Writer, @Chief)…"></textarea>
+      <button type="button" class="btn-primary chat-send-btn" id="chat-send-btn" onclick="sendChatMessage()">Send</button>
+    </div>
+  </aside>
 </div>
 
-<!-- Settings Modal -->
+<!-- Settings Modal (Tabbed) -->
 <div class="modal-backdrop" id="settings-modal" onclick="if(event.target===this) closeSettings()">
-  <div class="modal">
+  <div class="modal modal-wide">
     <div class="panel-head">
       <div style="display:flex;align-items:center;gap:8px">
         <h2 class="panel-title">Workspace Settings</h2>
@@ -295,17 +415,92 @@
       </div>
       <button class="btn-ghost" onclick="closeSettings()">Close</button>
     </div>
-    <p class="small" style="margin:0">Connect your free Google AI Studio key (<code>gemini-2.5-flash</code>). Stored only in local <code>config.json</code> (gitignored) and never returned to the browser.</p>
-    <div class="settings-row">
-      <input type="password" id="key" placeholder="Paste Gemini API key (aistudio.google.com)">
-      <button class="btn-primary" onclick="saveKey()">Save Key</button>
+
+    <div class="modal-tabs">
+      <button type="button" class="chip active" id="stab-api" onclick="switchSettingsTab('api')">API &amp; Profile</button>
+      <button type="button" class="chip" id="stab-gmail" onclick="switchSettingsTab('gmail')">Gmail OAuth</button>
+      <button type="button" class="chip" id="stab-schedules" onclick="switchSettingsTab('schedules')">Schedules</button>
+      <button type="button" class="chip" id="stab-network" onclick="switchSettingsTab('network')">Phone &amp; PIN</button>
+      <button type="button" class="chip" id="stab-backup" onclick="switchSettingsTab('backup')">Backup &amp; Alerts</button>
     </div>
-    <hr style="border:0;border-top:1px solid var(--border);margin:16px 0">
-    <div class="panel-title" style="margin-bottom:6px">Boss Profile & Agent Rules</div>
-    <p class="small" style="margin:0 0 8px">Shared context injected into every agent prompt (skills, projects, salary rule, email tone).</p>
-    <textarea id="profile-input" style="width:100%;min-height:115px"></textarea>
-    <div class="settings-row" style="justify-content:flex-end">
-      <button class="btn-primary" onclick="saveProfile()">Save Profile</button>
+
+    <div class="settings-pane active" id="spane-api">
+      <p class="small" style="margin:6px 0">Connect your free Google AI Studio key (<code>gemini-2.5-flash</code>). Saved only in local <code>config.json</code> (gitignored) and never returned to the browser.</p>
+      <div class="settings-row">
+        <input type="password" id="key" placeholder="Paste Gemini API key (aistudio.google.com)">
+        <button class="btn-primary" onclick="saveKey()">Save Key</button>
+      </div>
+      <hr class="modal-hr">
+      <div class="panel-title" style="margin-bottom:6px">Boss Profile &amp; Agent Rules</div>
+      <p class="small" style="margin:0 0 8px">Injected into every agent chat &amp; task prompt (skills, projects, salary rule, tone).</p>
+      <textarea id="profile-input" style="width:100%;min-height:115px"></textarea>
+      <div class="settings-row" style="justify-content:flex-end">
+        <button class="btn-primary" onclick="saveProfile()">Save Profile</button>
+      </div>
+    </div>
+
+    <div class="settings-pane" id="spane-gmail">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+        <strong>Gmail API Status:</strong>
+        <span class="st-tag waiting" id="gmail-status-tag">Not connected</span>
+      </div>
+      <p class="small" style="margin:0 0 10px">Optional. Without Gmail OAuth credentials, Job Hunter still drafts full copy-ready emails in the Approval Tray and honestly marks them <strong>not sent</strong>. Even when connected, emails send ONLY after you tap Approve.</p>
+      <div class="form-grid">
+        <input type="text" id="gmail-sender" placeholder="Sender Gmail (e.g. you@gmail.com)">
+        <input type="text" id="gmail-client-id" placeholder="OAuth Client ID">
+        <input type="password" id="gmail-client-secret" placeholder="OAuth Client Secret">
+        <input type="password" id="gmail-refresh-token" placeholder="OAuth Refresh Token">
+      </div>
+      <div class="settings-row" style="justify-content:flex-end">
+        <button type="button" class="btn-reject" onclick="saveGmailUI(true)">Disconnect</button>
+        <button type="button" class="btn-primary" onclick="saveGmailUI(false)">Save Credentials</button>
+      </div>
+    </div>
+
+    <div class="settings-pane" id="spane-schedules">
+      <div class="info-callout">
+        Scheduled jobs run <strong>only while <code>python app.py</code> is running</strong>. If your laptop was off at the scheduled time, they automatically catch up the next time you start the server.
+      </div>
+      <div id="schedules-list" style="display:flex;flex-direction:column;gap:8px;margin-top:10px"></div>
+    </div>
+
+    <div class="settings-pane" id="spane-network">
+      <p class="small" style="margin:4px 0 10px">Default is <strong>localhost only</strong> (<code>127.0.0.1</code>). Switch to LAN mode to access RakibHQ from your phone on the same Wi-Fi — always set a PIN first!</p>
+      <div class="info-callout">
+        <div><strong>LAN URL:</strong> <code id="net-lan-url">http://127.0.0.1:8000</code></div>
+        <div><strong>Current Mode:</strong> <span id="net-mode-txt">localhost</span> · <strong>PIN:</strong> <span id="net-pin-txt">Disabled</span></div>
+      </div>
+      <div class="settings-row">
+        <select id="net-bind-mode">
+          <option value="localhost">Localhost only (127.0.0.1)</option>
+          <option value="lan">Phone / LAN Wi-Fi (0.0.0.0)</option>
+        </select>
+        <input type="password" id="net-pin" placeholder="Set PIN (4+ chars, leave blank to keep)">
+      </div>
+      <div class="settings-row" style="justify-content:flex-end">
+        <button type="button" class="btn-reject" onclick="saveNetworkUI(true)">Disable PIN</button>
+        <button type="button" class="btn-primary" onclick="saveNetworkUI(false)">Save Network Settings</button>
+      </div>
+      <p class="small" id="net-note" style="margin-top:6px"></p>
+    </div>
+
+    <div class="settings-pane" id="spane-backup">
+      <div class="panel-title" style="margin-bottom:6px">Notifications &amp; Sound</div>
+      <div class="settings-row">
+        <button type="button" class="btn-ghost" id="notif-btn" onclick="toggleBrowserNotif()">Enable Browser Notifications</button>
+        <button type="button" class="btn-ghost" id="sound-btn-2" onclick="toggleSound()">Toggle Sound</button>
+      </div>
+      <hr class="modal-hr">
+      <div class="panel-title" style="margin-bottom:6px">Backup &amp; Restore</div>
+      <p class="small" style="margin:0 0 8px">Exports your SQLite database (<code>data/office.db</code>) and <code>workspace/</code> files as one <code>.zip</code>. Secrets in <code>config.json</code> are excluded.</p>
+      <div class="settings-row">
+        <a class="btn-primary" style="text-decoration:none" href="/api/backup/export">Export Backup (.zip)</a>
+        <label class="btn-ghost" style="cursor:pointer">
+          Import Backup (.zip)
+          <input type="file" accept=".zip" style="display:none" onchange="importBackupUI(event)">
+        </label>
+      </div>
+      <p class="small" id="backup-status" style="margin-top:8px"></p>
     </div>
   </div>
 </div>
@@ -317,8 +512,20 @@
       <span class="panel-title">Command Palette</span>
       <span class="panel-sub"><kbd>Esc</kbd> to close</span>
     </div>
-    <input type="text" id="cmd-input" style="width:100%" placeholder="Jump to view, 3D camera, agent, or action…" oninput="renderPalette(this.value)">
+    <input type="text" id="cmd-input" style="width:100%" placeholder="Jump to view, channel, camera, or action…" oninput="renderPalette(this.value)">
     <div class="cmd-list" id="cmd-list"></div>
+  </div>
+</div>
+
+<!-- PIN Lock Screen Overlay -->
+<div class="pin-overlay" id="pin-overlay">
+  <div class="pin-card">
+    <div class="brand-mark" style="margin:0 auto 10px">RH</div>
+    <h2 class="panel-title" style="text-align:center;margin-bottom:4px">RakibHQ Locked</h2>
+    <p class="small" style="text-align:center;margin:0 0 12px">Enter your Boss PIN to access the office.</p>
+    <input type="password" id="pin-unlock-input" placeholder="Enter PIN" style="width:100%;text-align:center" onkeydown="if(event.key==='Enter') submitPinUnlock()">
+    <button type="button" class="btn-primary" style="width:100%;margin-top:10px" onclick="submitPinUnlock()">Unlock</button>
+    <div class="small" id="pin-err" style="color:var(--err-text);text-align:center;margin-top:8px"></div>
   </div>
 </div>
 

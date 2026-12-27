@@ -137,14 +137,13 @@ def _extract_delegations(output):
 
 
 def save_settings(api_key):
-    """Validate and save Gemini API key, then requeue tasks waiting on a key."""
+    """Validate and save Gemini API key (preserving sibling config keys), then requeue tasks waiting on a key."""
     if not isinstance(api_key, str):
         raise ValueError("API key must be a string")
     key = api_key.strip()
     if not key:
         raise ValueError("API key is empty")
-    with open(store.config_path(), "w", encoding="utf-8") as f:
-        json.dump({"gemini_api_key": key}, f)
+    store.update_config({"gemini_api_key": key})
     store.log_activity("Boss saved Gemini API key in Settings")
     no_key_msg = runtime.get("NO_KEY_MSG", runtime.NO_KEY_MSG)
     conn = store.db()
@@ -155,6 +154,33 @@ def save_settings(api_key):
     for row in rows:
         threading.Thread(target=execute_task, args=(row["id"],), daemon=True).start()
     return True
+
+
+def save_gmail_settings(client_id="", client_secret="", refresh_token="", sender_email="", clear=False):
+    """Save or clear Gmail OAuth credentials locally in config.json (never returned to UI)."""
+    if clear:
+        store.update_config({
+            "gmail_client_id": "",
+            "gmail_client_secret": "",
+            "gmail_refresh_token": "",
+            "gmail_sender_email": "",
+        })
+        store.log_activity("Boss disconnected Gmail API credentials")
+        return False
+    updates = {}
+    if isinstance(client_id, str) and client_id.strip():
+        updates["gmail_client_id"] = client_id.strip()
+    if isinstance(client_secret, str) and client_secret.strip():
+        updates["gmail_client_secret"] = client_secret.strip()
+    if isinstance(refresh_token, str) and refresh_token.strip():
+        updates["gmail_refresh_token"] = refresh_token.strip()
+    if isinstance(sender_email, str):
+        updates["gmail_sender_email"] = sender_email.strip()
+    if updates:
+        store.update_config(updates)
+        store.log_activity("Boss updated Gmail API settings")
+    cfg = store.load_config()
+    return bool(cfg.get("gmail_client_id") and cfg.get("gmail_client_secret") and cfg.get("gmail_refresh_token"))
 
 
 def execute_task(task_id, execute_children_async=True):
@@ -463,16 +489,22 @@ def clear_finished():
 
 def get_state():
     """Assemble full UI state snapshot for /api/state."""
+    from . import chat as chat_mod, security, tools
+
     no_key_msg = runtime.get("NO_KEY_MSG", runtime.NO_KEY_MSG)
     conn = store.db()
     tasks = [dict(r) for r in conn.execute("SELECT * FROM tasks ORDER BY id DESC LIMIT 100")]
     activity = [dict(r) for r in conn.execute("SELECT * FROM activity ORDER BY id DESC LIMIT 30")]
     conn.close()
 
+    typing_now = set(chat_mod.get_typing_agents())
+    approvals = store.list_approvals(limit=50)
+    pending_approvals = sum(1 for a in approvals if a["status"] == "pending")
+
     agents = []
     for key, a in AGENTS.items():
         mine = [t for t in tasks if t["agent"] == key]
-        if any(t["status"] == "working" for t in mine):
+        if key in typing_now or any(t["status"] == "working" for t in mine):
             status = "working"
         elif any(t["status"] == "waiting" and t["output"] != no_key_msg for t in mine):
             status = "waiting-approval"
@@ -486,14 +518,25 @@ def get_state():
             "room": a["room"],
             "role": a["role"],
             "status": status,
+            "typing": key in typing_now,
             "current_task": current["text"] if current else "",
         })
 
     return {
         "agents": agents,
+        "typing": sorted(typing_now),
         "tasks": tasks,
         "activity": activity,
         "jobs": store.list_jobs(limit=25),
+        "applied_jobs": store.list_applied_jobs(limit=100),
+        "deadlines": store.list_deadlines(),
+        "approvals": approvals,
+        "pending_approvals": pending_approvals,
+        "schedules": store.list_schedules(),
+        "workspace_files": tools.list_workspace_tree(),
+        "unread": store.get_unread_counts(),
+        "gmail": tools.gmail_status(),
+        "network": security.get_network_status(),
         "meeting": store.get_latest_meeting(),
         "profile": store.get_profile(),
         "has_key": bool(store.load_config().get("gemini_api_key")),
