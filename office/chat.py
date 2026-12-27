@@ -174,7 +174,10 @@ def build_chat_memory(channel, agent_key, task_id=None, attachment_ids=None, lim
             '{"to":"hr@company.com","company":"Company","role":"Role","url":"https://...","subject":"Subject line","body":"Full email body"}\n'
             "EMAIL>>>\n"
             "Use Rakib's approved style: detailed, professional, AI-engineer stack, briefly mention 15 IEEE/ACM papers, "
-            "highlight Banglish-RAG-Assistant, LlamaLink, NailDCMNet. Mention expected salary BDT 30,000/month ONLY if the job post asks."
+            "and use the approved project line from Boss Profile covering Banglish-RAG-Assistant, BanglaDocs RAG Platform, "
+            "LlamaLink, BIT_01, RakibHQ (3D multi-agent office with chat, memory, and approval-gated tools), NailDCMNet, "
+            "VoltFix, and Scholarly Research Notebook (published AI agent skill on Agensi) — use the shorter variant when "
+            "the mail gets long. Mention expected salary BDT 30,000/month ONLY if the job post asks."
         )
     elif agent_key == "coder":
         tool_rules.append(
