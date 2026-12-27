@@ -28,11 +28,15 @@ controls.target.set(-0.2, 0.9, -0.6);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.minDistance = 3.2;
-controls.maxDistance = 26;
+controls.maxDistance = 34;
 controls.maxPolarAngle = Math.PI * 0.47;
 controls.autoRotateSpeed = 0.65;
 
 let camTween = null;
+let activePresetName = "overview";
+let chatReframeOpen = !document.querySelector(".app")?.classList.contains("chat-collapsed");
+let userOrbited = false;
+
 const PRESETS = {
   overview: { pos: new THREE.Vector3(0.2, 10.6, 15.6), target: new THREE.Vector3(-0.2, 0.9, -0.6), btn: "btn-overview" },
   boss: { pos: new THREE.Vector3(-2.3, 4.0, 1.3), target: new THREE.Vector3(-7.2, 1.0, -4.4), btn: "btn-boss" },
@@ -40,6 +44,35 @@ const PRESETS = {
   meeting: { pos: new THREE.Vector3(-2.2, 4.6, 9.0), target: new THREE.Vector3(-6.8, 0.8, 4.3), btn: "btn-meeting" },
   lounge: { pos: new THREE.Vector3(1.8, 4.4, 8.8), target: new THREE.Vector3(6.8, 0.8, 4.4), btn: "btn-lounge" },
 };
+
+function computeOverviewFrame(isChatOpen) {
+  const w = container.clientWidth || 800;
+  const h = container.clientHeight || 420;
+  const aspect = Math.max(0.6, w / Math.max(1, h));
+  const useWide = isChatOpen || aspect < 1.5;
+  const fov = useWide ? 50 : 44;
+  const vFovRad = THREE.MathUtils.degToRad(fov);
+  const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
+  // Ensure full office width (meeting table x≈-8.6 to lounge x≈8.6) fits horizontally.
+  const requiredDist = 11.4 / Math.max(0.32, Math.tan(hFovRad / 2));
+  const dist = useWide ? THREE.MathUtils.clamp(requiredDist, 17.5, 29.0) : 15.6;
+  const z = useWide ? dist * 0.88 : PRESETS.overview.pos.z;
+  const y = useWide ? Math.max(11.4, dist * 0.56) : PRESETS.overview.pos.y;
+  const tgt = useWide ? new THREE.Vector3(0.0, 0.65, 0.35) : PRESETS.overview.target.clone();
+  return { pos: new THREE.Vector3(useWide ? 0.0 : PRESETS.overview.pos.x, y, z), target: tgt, fov };
+}
+
+function tweenTo(pos, tgt, fov) {
+  camTween = {
+    fromPos: camera.position.clone(),
+    fromTgt: controls.target.clone(),
+    fromFov: camera.fov,
+    toPos: pos.clone(),
+    toTgt: tgt.clone(),
+    toFov: fov,
+    t: 0,
+  };
+}
 
 function updateAutoRotateBtn() {
   const btn = document.getElementById("btn-autorotate");
@@ -50,6 +83,7 @@ function updateAutoRotateBtn() {
 
 controls.addEventListener("start", () => {
   camTween = null;
+  userOrbited = true;
   if (controls.autoRotate) {
     controls.autoRotate = false;
     updateAutoRotateBtn();
@@ -59,15 +93,25 @@ controls.addEventListener("start", () => {
 window.setOfficeView = function(name) {
   const p = PRESETS[name];
   if (!p) return;
-  camTween = {
-    fromPos: camera.position.clone(),
-    fromTgt: controls.target.clone(),
-    toPos: p.pos.clone(),
-    toTgt: p.target.clone(),
-    t: 0,
-  };
+  activePresetName = name;
+  userOrbited = false;
+  if (name === "overview") {
+    const f = computeOverviewFrame(chatReframeOpen);
+    tweenTo(f.pos, f.target, f.fov);
+  } else {
+    tweenTo(p.pos, p.target, 44);
+  }
   for (const k of Object.keys(PRESETS)) {
     document.getElementById(PRESETS[k].btn)?.classList.toggle("active", k === name);
+  }
+};
+
+window.setChatReframe = function(isOpen) {
+  chatReframeOpen = !!isOpen;
+  if (activePresetName === "overview") {
+    userOrbited = false;
+    const f = computeOverviewFrame(chatReframeOpen);
+    tweenTo(f.pos, f.target, f.fov);
   }
 };
 
@@ -1030,6 +1074,10 @@ function animate(nowMs) {
     const k = 1 - Math.pow(1 - camTween.t, 3);
     camera.position.lerpVectors(camTween.fromPos, camTween.toPos, k);
     controls.target.lerpVectors(camTween.fromTgt, camTween.toTgt, k);
+    if (typeof camTween.toFov === "number" && Math.abs(camera.fov - camTween.toFov) > 0.05) {
+      camera.fov = THREE.MathUtils.lerp(camTween.fromFov ?? camera.fov, camTween.toFov, k);
+      camera.updateProjectionMatrix();
+    }
     if (camTween.t >= 1) camTween = null;
   }
   controls.update();
@@ -1222,6 +1270,14 @@ document.addEventListener("visibilitychange", () => {
 function handleResize() {
   if (!container.clientWidth || !container.clientHeight) return;
   camera.aspect = container.clientWidth / container.clientHeight;
+  if (activePresetName === "overview" && !camTween && !userOrbited) {
+    const f = computeOverviewFrame(chatReframeOpen);
+    camera.fov = f.fov;
+    if (chatReframeOpen || camera.aspect < 1.5) {
+      camera.position.copy(f.pos);
+      controls.target.copy(f.target);
+    }
+  }
   camera.updateProjectionMatrix();
   renderer.setSize(container.clientWidth, container.clientHeight);
 }

@@ -399,7 +399,7 @@
     <div class="chat-composer">
       <input type="file" id="chat-file-input" style="display:none" accept=".txt,.md,.py,.json,.csv,.pdf" onchange="handleFilePick(event)">
       <button type="button" class="btn-ghost chat-attach-btn" onclick="document.getElementById('chat-file-input').click()" title="Attach .txt/.md/.py/.json/.csv/.pdf">📎</button>
-      <textarea id="chat-input" rows="1" placeholder="Message #general (@Coder, @JobHunter, @Writer, @Chief)…"></textarea>
+      <textarea id="chat-input" rows="1" placeholder="Message #general... (@mention an agent)"></textarea>
       <button type="button" class="btn-primary chat-send-btn" id="chat-send-btn" onclick="sendChatMessage()">Send</button>
     </div>
   </aside>

@@ -130,7 +130,11 @@ function toggleChatPanel(forceOpen) {
     ? (forceOpen ? (app.classList.remove("chat-collapsed"), false) : (app.classList.add("chat-collapsed"), true))
     : app.classList.toggle("chat-collapsed");
   try { localStorage.setItem("rakibhq_chat_collapsed", collapsed ? "1" : "0"); } catch {}
-  setTimeout(() => window.dispatchEvent(new Event("resize")), 200);
+  if (window.setChatReframe) window.setChatReframe(!collapsed);
+  setTimeout(() => {
+    window.dispatchEvent(new Event("resize"));
+    if (window.setChatReframe) window.setChatReframe(!collapsed);
+  }, 220);
   if (!collapsed) {
     loadChatMessages(window.__activeChannel, true);
     setTimeout(() => document.getElementById("chat-input")?.focus(), 100);
@@ -489,7 +493,7 @@ async function openChatChannel(ch) {
   document.getElementById("chat-subtitle").textContent = sub;
   document.getElementById("chat-export-link").href = `/api/chat/export?channel=${encodeURIComponent(ch)}`;
   const inp = document.getElementById("chat-input");
-  if (inp) inp.placeholder = ch === "general" ? "Message #general (@Coder, @JobHunter, @Writer, @Chief)…" : `Message ${title}…`;
+  if (inp) inp.placeholder = ch === "general" ? "Message #general... (@mention an agent)" : `Message ${title}...`;
   toggleChatPanel(true);
   renderChatChannels();
   await loadChatMessages(ch, true);
